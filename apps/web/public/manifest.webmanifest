@@ -1,0 +1,37 @@
+{
+  "name": "Potai — Buy, Bid, Property & Services | Zambia",
+  "short_name": "Potai",
+  "description": "Potai (Buy in Kaonde) — Zambia's verified marketplace for products, auctions, real estate, land, and local services starting in Solwezi, Manyama, and Kalumbila.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#198A00",
+  "lang": "en-ZM",
+  "categories": ["shopping", "business"],
+  "icons": [
+    {
+      "src": "/logo-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Browse Deals",
+      "url": "/browse",
+      "description": "Explore verified listings and timed auctions on Potai"
+    },
+    {
+      "name": "Real Estate & Land",
+      "url": "/real-estate",
+      "description": "Buy or rent houses, bedsitters, plots, and commercial space"
+    },
+    {
+      "name": "Local Services & Trades",
+      "url": "/services",
+      "description": "Hire verified maids, carpenters, welders, plumbers, and electricians"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14532D"/>
+      <stop offset="100%" stop-color="#166534"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <circle cx="700" cy="90" r="140" fill="#F59E0B" opacity="0.22"/>
+  <circle cx="110" cy="430" r="180" fill="#FFFFFF" opacity="0.06"/>
+  <rect x="44" y="44" width="230" height="36" rx="18" fill="#FFFFFF" opacity="0.18"/>
+  <text x="64" y="68" fill="#FFFFFF" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="1">ELECTRONICS</text>
+  <text x="44" y="210" fill="#FFFFFF" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="800">Hisense 65-Inch 4K UHD QLED Smart TV</text>
+  
+  <rect x="44" y="340" width="240" height="62" rx="16" fill="#FFFFFF"/>
+  <text x="68" y="381" fill="#198A00" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="900">K13,900</text>
+  <text x="44" y="454" fill="#FFFFFF" opacity="0.82" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Verified Zambian Marketplace · Item #93</text>
+</svg>

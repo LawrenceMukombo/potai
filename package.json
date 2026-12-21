@@ -1,0 +1,19 @@
+{
+  "name": "zambid-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZamBid regional marketplace and SecureTrade trust platform",
+  "packageManager": "pnpm@11.22.0",
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=2 build",
+    "check": "pnpm -r --workspace-concurrency=2 typecheck",
+    "test": "pnpm --filter @zambid/shared test && pnpm --filter @zambid/policy test && pnpm --filter @zambid/api test",
+    "test:unit": "pnpm --filter @zambid/shared test && pnpm --filter @zambid/policy test",
+    "test:api": "pnpm --filter @zambid/api test",
+    "db:migrate": "pnpm --filter @zambid/api db:migrate",
+    "db:seed": "pnpm --filter @zambid/api db:seed",
+    "dev:api": "pnpm --filter @zambid/api dev",
+    "dev:worker": "pnpm --filter @zambid/worker dev",
+    "dev:web": "pnpm --filter @zambid/web dev"
+  }
+}

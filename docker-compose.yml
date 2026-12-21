@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: zambid-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zambid_dev
+      POSTGRES_PASSWORD: zambid_dev_local_only
+      POSTGRES_DB: zambid_dev
+    ports:
+      - "${POSTGRES_PORT:-5444}:5432"
+    volumes:
+      - zambid_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zambid_dev -d zambid_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: zambid-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - zambid_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  zambid_pgdata:
+  zambid_redisdata:

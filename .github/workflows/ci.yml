@@ -1,0 +1,59 @@
+name: ZamBid CI
+
+on:
+  push:
+    branches: [main, feat/*, fix/*, chore/*]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_USER: zambid_dev
+          POSTGRES_PASSWORD: zambid_dev_local_only
+          POSTGRES_DB: zambid_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U zambid_dev -d zambid_dev"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.22.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck all packages
+        run: pnpm run check
+
+      - name: Run unit tests
+        run: pnpm run test:unit
+
+      - name: Run migrations and synthetic seed
+        env:
+          DATABASE_URL: postgresql://zambid_dev:zambid_dev_local_only@localhost:5432/zambid_dev
+        run: |
+          pnpm run db:migrate
+          pnpm run db:seed
+
+      - name: Run API integration tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://zambid_dev:zambid_dev_local_only@localhost:5432/zambid_dev
+        run: pnpm run test:api
+
+      - name: Build all apps and packages
+        run: pnpm run build
