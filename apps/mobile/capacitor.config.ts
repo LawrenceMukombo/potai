@@ -13,19 +13,19 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
-    captureInput: true,
-    webContentsDebuggingEnabled: false,
-    appendUserAgent: 'PotaiAndroid/1.0.0',
-    backgroundColor: '#198A00',
+    captureInput: false,
+    webContentsDebuggingEnabled: true,
+    appendUserAgent: 'PotaiAndroid/1.0.1',
+    backgroundColor: '#FFFFFF',
   },
   ios: {
     contentInset: 'automatic',
-    appendUserAgent: 'PotaiIOS/1.0.0',
-    backgroundColor: '#198A00',
+    appendUserAgent: 'PotaiIOS/1.0.1',
+    backgroundColor: '#FFFFFF',
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 1400,
+      launchShowDuration: 900,
       launchAutoHide: true,
       backgroundColor: '#198A00',
       androidSplashResourceName: 'splash',

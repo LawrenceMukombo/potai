@@ -267,7 +267,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore malformed storage
     }
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+    const isNativeMobileApp = /PotaiAndroid|PotaiIOS/i.test(navigator.userAgent);
+    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production' && !isNativeMobileApp) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }
 

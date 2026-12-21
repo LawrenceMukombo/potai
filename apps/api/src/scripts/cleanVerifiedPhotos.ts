@@ -2,46 +2,300 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pool } from '../db.js';
 
-const VERIFIED_LISTING_PHOTOS: Record<string, string> = {
-  'electronics-acer-aspire-5-15-6-core-i3-8gb-256gb-ssd':
-    '/images/catalog/pro-electronics-acer-aspire-5-15-6-core-i3-8gb-256gb-ssd.jpg',
-  'electronics-apple-macbook-air-m2-13-inch-8gb-256gb-midnight':
-    '/images/catalog/pro-electronics-apple-macbook-air-m2-13-inch-8gb-256gb-midnight.jpg',
-  'electronics-dell-latitude-5420-core-i7-16gb-512gb-nvme':
-    '/images/catalog/pro-electronics-dell-latitude-5420-core-i7-16gb-512gb-nvme.jpg',
-  'electronics-epson-ecotank-l3250-wi-fi-all-in-one-tank-printer':
-    '/images/catalog/pro-electronics-epson-ecotank-l3250-wi-fi-all-in-one-tank-printe.jpg',
-  'electronics-hisense-43-inch-full-hd-smart-vidaa-led-tv':
-    '/images/catalog/pro-electronics-hisense-43-inch-full-hd-smart-vidaa-led-tv.jpg',
-  'electronics-hisense-65-inch-4k-uhd-qled-smart-tv':
-    '/images/catalog/pro-electronics-hisense-65-inch-4k-uhd-qled-smart-tv.jpg',
-  'electronics-hp-laserjet-pro-m404dn-mono-duplex-printer':
-    '/images/catalog/pro-electronics-hp-laserjet-pro-m404dn-mono-duplex-printer.jpg',
-  'electronics-hp-probook-450-g9-core-i5-16gb-ram-512gb-ssd':
-    '/images/catalog/pro-electronics-hp-probook-450-g9-core-i5-16gb-ram-512gb-ssd.jpg',
-  'electronics-infinix-note-40-256gb-titan-gold-45w-charge':
-    '/images/catalog/pro-electronics-infinix-note-40-256gb-titan-gold-45w-charge.jpg',
-  'electronics-iphone-13-128gb-starlight-unlocked-91-battery':
-    '/images/catalog/pro-electronics-iphone-13-128gb-starlight-unlocked-91-battery.jpg',
-  'electronics-iphone-14-pro-256gb-deep-purple-unlocked':
-    '/images/catalog/pro-electronics-iphone-14-pro-256gb-deep-purple-unlocked.jpg',
-  'electronics-lenovo-thinkpad-t14-gen-2-ryzen-5-pro-16gb':
-    '/images/catalog/pro-electronics-lenovo-thinkpad-t14-gen-2-ryzen-5-pro-16gb.jpg',
-  'electronics-lg-50-inch-4k-uhd-webos-smart-tv':
-    '/images/catalog/pro-electronics-lg-50-inch-4k-uhd-webos-smart-tv.jpg',
-  'electronics-samsung-galaxy-a15-128gb-blue-black-dual-sim':
-    '/images/catalog/pro-electronics-samsung-galaxy-a15-128gb-blue-black-dual-sim.jpg',
-  'electronics-samsung-galaxy-a55-5g-256gb-awesome-navy':
-    '/images/catalog/pro-electronics-samsung-galaxy-a55-5g-256gb-awesome-navy.jpg',
-  'electronics-tecno-spark-20-pro-256gb-8gb-ram-dual-sim':
-    '/images/catalog/pro-electronics-tecno-spark-20-pro-256gb-8gb-ram-dual-sim.jpg',
-  'electronics-xiaomi-redmi-note-13-256gb-midnight-black':
-    '/images/catalog/pro-electronics-xiaomi-redmi-note-13-256gb-midnight-black.jpg',
-  'executive-laptop-workstation-manyama':
-    '/images/catalog/pro-executive-laptop-workstation-manyama.jpg',
-  'synthetic-business-laptop-i5-solwezi':
-    '/images/catalog/pro-synthetic-business-laptop-i5-solwezi.jpg',
-};
+interface FlagshipListing {
+  slug: string;
+  categorySlug: string;
+  districtCode: 'SOLWEZI' | 'MANYAMA' | 'KALUMBILA';
+  title: string;
+  description: string;
+  priceNgwee: number;
+  condition: 'new' | 'like_new' | 'good';
+  listingType: 'fixed_price' | 'offer_enabled' | 'auction_bid';
+  imageUrl: string;
+}
+
+// Exactly 3 flagship unique items per category (8 categories x 3 = 24 unique items, 24 unique verified photos)
+const FLAGSHIP_24_LISTINGS: FlagshipListing[] = [
+  // 1. Electronics (3 unique items, 3 unique studio photos)
+  {
+    slug: 'synthetic-business-laptop-i5-solwezi',
+    categorySlug: 'electronics',
+    districtCode: 'SOLWEZI',
+    title: 'HP ProBook 450 G9 Core i5 16GB RAM 512GB SSD Laptop',
+    description: 'Clean business laptop with Intel Core i5, 16GB DDR4 RAM, 512GB NVMe SSD, backlit keyboard, and original 65W charger. Eligible for supervised inspection in Solwezi.',
+    priceNgwee: 4_500_00,
+    condition: 'like_new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/catalog/pro-electronics-hp-probook-450-g9-core-i5-16gb-ram-512gb-ssd.jpg',
+  },
+  {
+    slug: 'flagship-5g-smartphone-256gb-solwezi',
+    categorySlug: 'electronics',
+    districtCode: 'SOLWEZI',
+    title: 'Apple iPhone 14 Pro 256GB Deep Purple — Factory Unlocked',
+    description: 'Factory unlocked iPhone 14 Pro 256GB with 48MP ProRAW camera, Dynamic Island, Face ID working 100%, and 92% battery health. Clean IMEI verified.',
+    priceNgwee: 17_500_00,
+    condition: 'like_new',
+    listingType: 'auction_bid',
+    imageUrl: '/images/catalog/pro-electronics-iphone-14-pro-256gb-deep-purple-unlocked.jpg',
+  },
+  {
+    slug: 'flagship-elec-hisense-65-4k-qled-tv',
+    categorySlug: 'electronics',
+    districtCode: 'MANYAMA',
+    title: 'Hisense 65-Inch 4K UHD QLED Smart TV (VIDAA OS)',
+    description: 'Brand-new boxed 65-inch 4K Quantum Dot Smart TV with Dolby Vision, HDR10+, built-in Netflix/YouTube, and 2-year local Zambian warranty.',
+    priceNgwee: 15_900_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/catalog/pro-electronics-hisense-65-inch-4k-uhd-qled-smart-tv.jpg',
+  },
+
+  // 2. Solar & Energy (3 unique items, 3 unique studio photos)
+  {
+    slug: 'flagship-solar-5kva-hybrid-inverter',
+    categorySlug: 'solar-energy',
+    districtCode: 'SOLWEZI',
+    title: '5kVA Hybrid Solar Inverter 48V MPPT Pure Sine Wave',
+    description: 'Brand-new 5kVA 48V hybrid solar inverter with built-in 100A MPPT charge controller. Runs fridges, TVs, borehole pumps, and lights cleanly during ZESCO load-shedding.',
+    priceNgwee: 12_500_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/solar-inverter-5kva.jpg',
+  },
+  {
+    slug: 'flagship-solar-48v-100ah-lifepo4-battery',
+    categorySlug: 'solar-energy',
+    districtCode: 'KALUMBILA',
+    title: '48V 100Ah LiFePO4 Wall-Mounted Solar Battery (5.12kWh)',
+    description: 'Long-life 5.12kWh Lithium Iron Phosphate wall battery with smart BMS, LCD status screen, and 6,000+ deep cycles.',
+    priceNgwee: 18_500_00,
+    condition: 'new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/listings/lifepo4-battery-48v.jpg',
+  },
+  {
+    slug: 'flagship-solar-550w-mono-panel',
+    categorySlug: 'solar-energy',
+    districtCode: 'MANYAMA',
+    title: '550W Monocrystalline Half-Cut Tier-1 Solar Panel',
+    description: 'High-efficiency 550W monocrystalline PV solar module with anodized aluminum frame, IP68 junction box, and 25-year performance warranty.',
+    priceNgwee: 2_150_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/solar-panel-mono.jpg',
+  },
+
+  // 3. Home & Living (3 unique items, 3 unique studio photos)
+  {
+    slug: 'flagship-home-three-seater-sofa',
+    categorySlug: 'home-living',
+    districtCode: 'KALUMBILA',
+    title: 'Three-Seater Modern Fabric Sofa — Warm Grey',
+    description: 'Sturdy hardwood-frame three-seater lounge sofa upholstered in durable warm-grey woven fabric with plush high-density cushions.',
+    priceNgwee: 4_800_00,
+    condition: 'like_new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/listings/three-seater-sofa.jpg',
+  },
+  {
+    slug: 'flagship-home-defy-350l-fridge',
+    categorySlug: 'home-living',
+    districtCode: 'SOLWEZI',
+    title: 'Defy 350L Bottom-Freezer Frost-Free Fridge — Silver',
+    description: 'Energy-efficient A+ stainless-silver fridge-freezer with frost-free cooling, water dispenser, and bright LED interior lighting.',
+    priceNgwee: 9_400_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/home-fridge-freezer.jpg',
+  },
+  {
+    slug: 'flagship-home-defy-4plate-gas-stove',
+    categorySlug: 'home-living',
+    districtCode: 'MANYAMA',
+    title: 'Defy 4-Plate Gas & Electric Hybrid Stove (60cm)',
+    description: 'Freestanding brushed stainless-steel 4-plate hybrid cooker (gas + electric plates) with thermo-fan oven — built for reliable Zambian kitchens.',
+    priceNgwee: 6_250_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/home-gas-stove.jpg',
+  },
+
+  // 4. Hardware & Tools (3 unique items, 3 unique studio photos)
+  {
+    slug: 'flagship-hw-18v-cordless-drill-kit',
+    categorySlug: 'hardware-tools',
+    districtCode: 'SOLWEZI',
+    title: '18V Brushless Cordless Drill & 45-Piece Bit Kit',
+    description: 'Heavy-duty 18V brushless impact drill supplied with two 5.0Ah lithium batteries, fast charger, carry case, and multi-material drill bits.',
+    priceNgwee: 1_950_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/cordless-drill-kit.jpg',
+  },
+  {
+    slug: 'flagship-hw-bosch-9inch-angle-grinder',
+    categorySlug: 'hardware-tools',
+    districtCode: 'MANYAMA',
+    title: 'Bosch 2200W 9-Inch Heavy-Duty Angle Grinder + 5 Discs',
+    description: 'Industrial 2200W angle grinder built for steel fabrication, gate welding prep, concrete cutting, and masonry work.',
+    priceNgwee: 2_350_00,
+    condition: 'new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/listings/hw-angle-grinder.jpg',
+  },
+  {
+    slug: 'flagship-hw-250a-igbt-welder',
+    categorySlug: 'hardware-tools',
+    districtCode: 'KALUMBILA',
+    title: '250A IGBT Inverter Arc Welding Machine + Helmet & Leads',
+    description: 'Digital amp display 250A inverter welder running 2.5mm–4.0mm rods smoothly on single-phase power. Includes electrode holder, earth clamp, and auto-darkening helmet.',
+    priceNgwee: 2_950_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/hw-welding-machine.jpg',
+  },
+
+  // 5. Agriculture (3 unique items, 3 unique studio photos)
+  {
+    slug: 'flagship-agri-fresh-farm-eggs',
+    categorySlug: 'agriculture',
+    districtCode: 'MANYAMA',
+    title: 'Fresh Farm Brown Eggs — Tray of 30 (Grade A)',
+    description: 'Farm-fresh brown shell eggs harvested daily from North-Western Province poultry farms in Manyama. Packed in sturdy 30-egg trays.',
+    priceNgwee: 85_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/farm-eggs-tray.jpg',
+  },
+  {
+    slug: 'flagship-agri-solwezi-forest-honey',
+    categorySlug: 'agriculture',
+    districtCode: 'SOLWEZI',
+    title: '5L Pure Raw Organic Solwezi Forest Honey (Food-Grade)',
+    description: 'Unheated, unfiltered golden miombo woodland honey harvested by North-Western Province beekeepers. Rich natural flavor.',
+    priceNgwee: 650_00,
+    condition: 'new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/listings/agri-forest-honey.jpg',
+  },
+  {
+    slug: 'flagship-agri-fresh-tomatoes-produce',
+    categorySlug: 'agriculture',
+    districtCode: 'KALUMBILA',
+    title: '10kg Crate Farm-Fresh Ripe Tomatoes, Onions & Sweet Potatoes',
+    description: 'Freshly harvested local farm produce box sorted for households, lodges, and restaurants across Solwezi, Manyama, and Kalumbila.',
+    priceNgwee: 240_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/agri-fresh-produce.jpg',
+  },
+
+  // 6. Education & Books (3 unique items, 3 unique studio photos)
+  {
+    slug: 'flagship-edu-solid-timber-study-desk',
+    categorySlug: 'education',
+    districtCode: 'SOLWEZI',
+    title: 'Solid Hardwood Study & Home Office Desk with Drawers',
+    description: 'Hand-crafted Zambian hardwood study desk with smooth varnished tabletop, deep storage drawers, and sturdy frame.',
+    priceNgwee: 2_650_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/timber-study-desk.jpg',
+  },
+  {
+    slug: 'flagship-edu-textbooks-calculator-backpack',
+    categorySlug: 'education',
+    districtCode: 'MANYAMA',
+    title: 'University & High-School Study Pack (Textbooks, Scientific Calculator & Backpack)',
+    description: 'Complete semester starter pack with durable water-resistant navy laptop backpack, hardcover reference textbooks, notebooks, and scientific calculator.',
+    priceNgwee: 780_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/edu-books-stationery.jpg',
+  },
+  {
+    slug: 'flagship-edu-dell-latitude-student-laptop',
+    categorySlug: 'education',
+    districtCode: 'SOLWEZI',
+    title: 'Dell Latitude 5420 Core i7 16GB RAM Student & Research Laptop',
+    description: 'Fast 14-inch business-grade laptop ideal for university engineering, accounting, coding, and online classes. 512GB NVMe SSD and long battery life.',
+    priceNgwee: 10_900_00,
+    condition: 'like_new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/catalog/pro-electronics-dell-latitude-5420-core-i7-16gb-512gb-nvme.jpg',
+  },
+
+  // 7. Fashion & Apparel (3 unique items: Men's, Women's, Kids' — 3 unique photos)
+  {
+    slug: 'mens-tailored-chitenge-accent-cotton-shirt-solwezi',
+    categorySlug: 'fashion',
+    districtCode: 'SOLWEZI',
+    title: "Men's Tailored Cotton Shirt with Zambian Chitenge Trim & Chinos (M–XXL)",
+    description: 'Crisp breathable 100% cotton smart-casual men’s shirt finished with authentic Zambian chitenge trim, styled for office Fridays, church, and family occasions.',
+    priceNgwee: 480_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/fashion-mens-clothes.jpg',
+  },
+  {
+    slug: 'womens-zambian-chitenge-wrap-midi-dress-solwezi',
+    categorySlug: 'fashion',
+    districtCode: 'SOLWEZI',
+    title: "Women's Boutique Tailored Dress & Modern Ladies Wear (Sizes S–XXL)",
+    description: 'Elegant modern ladies boutique dresses with flattering tailored cuts, breathable fabric, and neat lining for office, church, and events.',
+    priceNgwee: 620_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/fashion-womens-clothes.jpg',
+  },
+  {
+    slug: 'kids-boys-cotton-polo-and-denim-jeans-2pc-set',
+    categorySlug: 'fashion',
+    districtCode: 'MANYAMA',
+    title: "Kids' Durable Stretch Denim & Casual Outfit Collection (Ages 4–12)",
+    description: 'Comfortable everyday kids denim jeans and casual cotton tops built for active school holidays and weekend play.',
+    priceNgwee: 360_00,
+    condition: 'new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/listings/fashion-kids-clothes.jpg',
+  },
+
+  // 8. Mining Supplies & PPE (3 unique items, 3 unique photos)
+  {
+    slug: 'mining-msa-style-hard-hat-helmet-with-led-cap-lamp',
+    categorySlug: 'mining-supplies',
+    districtCode: 'SOLWEZI',
+    title: 'Mining Safety Hard Hat Helmet + Underground LED Cap Lamp Kit',
+    description: 'EN397 impact-resistant yellow mining safety helmet with ratchet suspension, chin strap, and rechargeable cap lamp mount. Mine-site compliant for Kansanshi & Sentinel.',
+    priceNgwee: 1_250_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/mining-ppe-gear.jpg',
+  },
+  {
+    slug: 'mining-steel-toe-metatarsal-pvc-mining-gumboots',
+    categorySlug: 'mining-supplies',
+    districtCode: 'KALUMBILA',
+    title: 'Heavy-Duty Steel-Toe Leather & Mining Work Boots (S3/S5 Rated)',
+    description: 'Oil, acid, and mud-resistant heavy-duty industrial mining boots with 200J steel toe cap and puncture-resistant sole (Sizes 6–12).',
+    priceNgwee: 890_00,
+    condition: 'new',
+    listingType: 'fixed_price',
+    imageUrl: '/images/listings/safety-work-boots.jpg',
+  },
+  {
+    slug: 'flagship-mining-50l-workshop-air-compressor',
+    categorySlug: 'mining-supplies',
+    districtCode: 'MANYAMA',
+    title: '50L 2.5HP Heavy-Duty Mining Workshop Air Compressor + Hose',
+    description: 'Direct-drive industrial workshop air compressor with dual pressure gauges, safety valve, and coiled air hose for mine contractors and fleet maintenance.',
+    priceNgwee: 4_900_00,
+    condition: 'new',
+    listingType: 'offer_enabled',
+    imageUrl: '/images/listings/hw-air-compressor.jpg',
+  },
+];
 
 const VERIFIED_PROPERTY_PHOTOS: Record<string, string[]> = {
   '1bed-cottage-messengers-solwezi': ['/images/properties/cottage-messengers-1bed.jpg'],
@@ -85,467 +339,127 @@ const VERIFIED_SERVICE_PHOTOS: Record<string, string[]> = {
   'welding-sliding-gates-burglar-bars-solwezi': ['/images/services/svc-welding.jpg'],
 };
 
-const NEW_CURATED_LISTINGS = [
-  // 5 Men's Clothes
-  {
-    slug: 'mens-tailored-chitenge-accent-cotton-shirt-solwezi',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Men's Tailored Cotton Shirt with Zambian Chitenge Trim (M–XXL)",
-    description: 'Crisp breathable 100% cotton smart-casual men’s shirt finished with authentic Zambian chitenge collar and cuff trim. Ideal for office Fridays, church, and family occasions.',
-    priceNgwee: 480_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-mens-clothes.jpg',
-  },
-  {
-    slug: 'mens-slim-fit-stretch-chino-trousers-navy-khaki',
-    categorySlug: 'fashion',
-    districtCode: 'MANYAMA',
-    title: "Men's Slim-Fit Stretch Chino Trousers — Navy & Khaki (Sizes 30–40)",
-    description: 'Durable cotton-elastane tailored chino trousers suitable for work and weekend wear across Solwezi and Manyama.',
-    priceNgwee: 550_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/fashion-mens-clothes.jpg',
-  },
-  {
-    slug: 'mens-3-pack-pique-cotton-polo-shirts-assorted',
-    categorySlug: 'fashion',
-    districtCode: 'KALUMBILA',
-    title: "Men's 3-Pack Heavyweight Piqué Cotton Polo Shirts (Assorted Colors)",
-    description: 'Bundle of 3 premium collared polo t-shirts in navy, emerald green, and charcoal grey. Pre-shrunk breathable fabric.',
-    priceNgwee: 690_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-mens-clothes.jpg',
-  },
-  {
-    slug: 'mens-executive-2-piece-tailored-office-suit-charcoal',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Men's Executive 2-Piece Tailored Office Suit — Charcoal Grey",
-    description: 'Modern slim-cut single-breasted blazer and matching tailored trousers. Includes garment bag and spare buttons.',
-    priceNgwee: 2_450_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/fashion-mens-clothes.jpg',
-  },
-  {
-    slug: 'mens-genuine-leather-penny-loafers-brown',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Men's Genuine Leather Penny Loafers — Tan Brown (Sizes 40–45)",
-    description: 'Hand-stitched full-grain leather slip-on loafers with cushioned insole and non-slip rubber heel.',
-    priceNgwee: 890_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-mens-clothes.jpg',
-  },
-
-  // 5 Women's Clothes
-  {
-    slug: 'womens-zambian-chitenge-wrap-midi-dress-solwezi',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Women's Tailored Zambian Chitenge Wrap Midi Dress (Sizes S–XXL)",
-    description: 'Vibrant wax-print chitenge wrap dress with adjustable waist tie, side pockets, and neat cotton lining.',
-    priceNgwee: 620_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-womens-clothes.jpg',
-  },
-  {
-    slug: 'womens-2-piece-executive-office-blazer-skirt-set',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Women's Executive 2-Piece Tailored Office Blazer & Pencil Skirt Set",
-    description: 'Structured stretch-crepe ladies corporate suit available in royal blue, burgundy, and classic black.',
-    priceNgwee: 1_350_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/fashion-womens-clothes.jpg',
-  },
-  {
-    slug: 'womens-floral-chiffon-pleated-maxi-dress-summer',
-    categorySlug: 'fashion',
-    districtCode: 'KALUMBILA',
-    title: "Women's Floral Chiffon Pleated Maxi Dress — Fully Lined",
-    description: 'Lightweight flowing pleated maxi dress ideal for weddings, kitchen parties, and Sunday outings.',
-    priceNgwee: 540_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-womens-clothes.jpg',
-  },
-  {
-    slug: 'womens-stretch-high-waist-denim-jeans-jacket-combo',
-    categorySlug: 'fashion',
-    districtCode: 'MANYAMA',
-    title: "Women's High-Waist Stretch Denim Jeans & Cropped Jacket Combo",
-    description: 'Comfortable high-rise dark-wash denim paired with a matching classic button-front denim jacket.',
-    priceNgwee: 780_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-womens-clothes.jpg',
-  },
-  {
-    slug: 'womens-structured-leather-handbag-and-block-heels-set',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Women's Structured Tan Leather Handbag & Matching Block Heels Set",
-    description: 'Spacious zip-top structured tote handbag with crossbody strap paired with comfortable 2-inch block heels.',
-    priceNgwee: 980_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/fashion-womens-clothes.jpg',
-  },
-
-  // 5 Kids' Clothes
-  {
-    slug: 'kids-boys-cotton-polo-and-denim-jeans-2pc-set',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Kids' Boys Cotton Polo Shirt & Stretch Denim Jeans Set (Ages 4–12)",
-    description: 'Soft everyday boys 2-piece outfit with adjustable elastic waist denim and breathable collared polo.',
-    priceNgwee: 360_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-kids-clothes.jpg',
-  },
-  {
-    slug: 'kids-girls-cotton-floral-party-dress-cardigan',
-    categorySlug: 'fashion',
-    districtCode: 'MANYAMA',
-    title: "Kids' Girls 100% Cotton Floral Party Dress + Bolero Cardigan (Ages 3–10)",
-    description: 'Comfortable lined cotton girls dress with matching knit cardigan for birthdays, church, and holidays.',
-    priceNgwee: 390_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-kids-clothes.jpg',
-  },
-  {
-    slug: 'kids-complete-zambian-school-uniform-starter-bundle',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Kids' Complete Primary School Uniform Bundle (2 Shirts, Shorts/Tunic & Socks)",
-    description: 'Hard-wearing poly-cotton Zambian school uniform pack in grey/white and navy/white options.',
-    priceNgwee: 450_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-kids-clothes.jpg',
-  },
-  {
-    slug: 'kids-toddlers-warm-fleece-hoodie-jogger-tracksuit',
-    categorySlug: 'fashion',
-    districtCode: 'KALUMBILA',
-    title: "Kids' & Toddlers' Warm Fleece Hoodie & Jogger Tracksuit (Ages 2–8)",
-    description: 'Cozy brushed-fleece winter tracksuit perfect for cool Solwezi and Kalumbila mornings.',
-    priceNgwee: 340_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/fashion-kids-clothes.jpg',
-  },
-  {
-    slug: 'kids-lightweight-breathable-velcro-running-sneakers',
-    categorySlug: 'fashion',
-    districtCode: 'SOLWEZI',
-    title: "Kids' Lightweight Mesh Velcro Running Sneakers (Sizes 26–36)",
-    description: 'Easy-on velcro strap sports sneakers with cushioned sole and durable non-marking grip.',
-    priceNgwee: 320_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/fashion-kids-clothes.jpg',
-  },
-
-  // 5 Mining Supplies & Industrial PPE
-  {
-    slug: 'mining-msa-style-hard-hat-helmet-with-led-cap-lamp',
-    categorySlug: 'mining-supplies',
-    districtCode: 'SOLWEZI',
-    title: 'Mining Safety Hard Hat Helmet + Rechargeable Underground LED Cap Lamp',
-    description: 'EN397 impact-resistant yellow mining helmet with ratchet suspension, chin strap, and IP68 waterproof 15-hour cordless LED cap lamp + charger. Mine-site compliant for Kansanshi & Sentinel.',
-    priceNgwee: 1_250_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/mining-ppe-gear.jpg',
-  },
-  {
-    slug: 'mining-heavy-duty-high-vis-reflective-conti-suit-overalls',
-    categorySlug: 'mining-supplies',
-    districtCode: 'KALUMBILA',
-    title: 'Mining Heavy-Duty 100% Cotton High-Vis Reflective Conti Suit Overalls',
-    description: 'Flame-retardant 300gsm acid-resistant 2-piece mining workwear suit with 50mm silver reflective tape on arms, torso, and legs (Sizes 34–48).',
-    priceNgwee: 850_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/mining-ppe-gear.jpg',
-  },
-  {
-    slug: 'mining-twin-cartridge-half-face-dust-respirator-kit',
-    categorySlug: 'mining-supplies',
-    districtCode: 'MANYAMA',
-    title: 'Industrial Twin-Filter Half-Face Mining Dust & Gas Respirator Kit + 4 Cartridges',
-    description: 'Silicone seal respirator mask with P100 particulate & organic vapor cartridges for crusher plants, underground haulage, and welding bays.',
-    priceNgwee: 680_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/mining-ppe-gear.jpg',
-  },
-  {
-    slug: 'mining-steel-toe-metatarsal-pvc-mining-gumboots',
-    categorySlug: 'mining-supplies',
-    districtCode: 'SOLWEZI',
-    title: 'Heavy-Duty Steel-Toe & Steel-Midsole Mining Gumboots (S5 SRC Rated)',
-    description: 'Oil, acid, and mud-resistant heavy-duty black mining gumboots with 200J steel toe cap and puncture-resistant steel midsole (Sizes 6–12).',
-    priceNgwee: 790_00,
-    condition: 'new',
-    listingType: 'fixed_price',
-    imageUrl: '/images/listings/safety-work-boots.jpg',
-  },
-  {
-    slug: 'mining-full-body-safety-harness-double-lanyard-shock-absorber',
-    categorySlug: 'mining-supplies',
-    districtCode: 'KALUMBILA',
-    title: 'Full-Body Working-at-Heights Mining Safety Harness + Double Shock Lanyard',
-    description: 'Certified EN361 industrial fall-arrest harness with dorsal D-ring, heavy-duty scaffold hooks, and integrated shock absorber pack.',
-    priceNgwee: 1_650_00,
-    condition: 'new',
-    listingType: 'offer_enabled',
-    imageUrl: '/images/listings/mining-ppe-gear.jpg',
-  },
-];
-
-function pickAccuratePhoto(cat: string, title: string): string {
-  const t = title.toLowerCase();
-
-  if (cat === 'mining-supplies') {
-    if (/boot|gumboot|shoe/.test(t)) return '/images/listings/safety-work-boots.jpg';
-    return '/images/listings/mining-ppe-gear.jpg';
-  }
-
-  if (cat === 'solar-energy') {
-    if (/panel|monocrystalline|polycrystalline|folding solar/.test(t)) return '/images/listings/solar-panel-mono.jpg';
-    if (/ecoflow|bluetti|power station|portable solar generator/.test(t)) return '/images/listings/solar-power-station.jpg';
-    if (/water heater|geyser|evacuated|borehole|pump|floodlight|street light/.test(t)) return '/images/listings/solar-water-heater.jpg';
-    if (/battery|lifepo4|gel|lithium|deep cycle|kwh/.test(t)) return '/images/listings/lifepo4-battery-48v.jpg';
-    return '/images/listings/solar-inverter-5kva.jpg';
-  }
-
-  if (cat === 'home-living') {
-    if (/fridge|freezer|refrigerator|cooler/.test(t)) return '/images/listings/home-fridge-freezer.jpg';
-    if (/stove|gas|lpg|cylinder|cooker|oven|burner/.test(t)) return '/images/listings/home-gas-stove.jpg';
-    if (/washing machine|washer|dryer|dishwasher/.test(t)) return '/images/listings/home-washing-machine.jpg';
-    if (/bed|mattress|wardrobe|pillow|linen|duvet/.test(t)) return '/images/listings/home-bed-mattress.jpg';
-    if (/kettle|air fryer|microwave|cookware|pot|iron|blender|toaster|utensil/.test(t)) {
-      return '/images/listings/home-kitchen-appliances.jpg';
-    }
-    if (/desk|table|tv stand|console|bookcase|shelf|rack|cabinet/.test(t)) return '/images/listings/timber-study-desk.jpg';
-    return '/images/listings/three-seater-sofa.jpg';
-  }
-
-  if (cat === 'hardware-tools') {
-    if (/grinder|cutting disc|saw|cutter|sander/.test(t)) return '/images/listings/hw-angle-grinder.jpg';
-    if (/weld|mig|mma|igbt|arc|inverter welder/.test(t)) return '/images/listings/hw-welding-machine.jpg';
-    if (/compressor|generator|pressure washer|spray gun|pump|jack/.test(t)) return '/images/listings/hw-air-compressor.jpg';
-    if (/helmet|hard hat|harness|respirator|ppe|overall/.test(t)) return '/images/listings/mining-ppe-gear.jpg';
-    if (/boot|shoe/.test(t)) return '/images/listings/safety-work-boots.jpg';
-    return '/images/listings/cordless-drill-kit.jpg';
-  }
-
-  if (cat === 'agriculture') {
-    if (/egg|tray|poultry|chick/.test(t)) return '/images/listings/farm-eggs-tray.jpg';
-    if (/honey|bee/.test(t)) return '/images/listings/agri-forest-honey.jpg';
-    if (/feed|starter|finisher|layers|mash|fertilizer|compound|urea|maize|seed|bran|sack|bag/.test(t)) {
-      return '/images/listings/agri-feed-fertilizer.jpg';
-    }
-    return '/images/listings/agri-fresh-produce.jpg';
-  }
-
-  if (cat === 'education') {
-    if (/desk|chair|table|cabinet|whiteboard/.test(t)) return '/images/listings/timber-study-desk.jpg';
-    if (/laptop|chromebook|tablet/.test(t)) return '/images/listings/business-laptop-i5.jpg';
-    return '/images/listings/edu-books-stationery.jpg';
-  }
-
-  if (cat === 'fashion') {
-    if (/kids|child|boy|girl|toddler|school uniform/.test(t)) return '/images/listings/fashion-kids-clothes.jpg';
-    if (/women|ladies|dress|skirt|handbag|heels|blouse|chitenge wrap/.test(t)) return '/images/listings/fashion-womens-clothes.jpg';
-    if (/boot|safety|work boot|gumboot/.test(t)) return '/images/listings/safety-work-boots.jpg';
-    return '/images/listings/fashion-mens-clothes.jpg';
-  }
-
-  if (cat === 'electronics') {
-    if (/monitor|tv|television|screen|projector/.test(t)) return '/images/listings/smart-tv-55inch.jpg';
-    if (/phone|iphone|samsung|tecno|infinix|xiaomi|redmi|tablet|ipad|watch|speaker|headphone|camera|router|starlink|ups|cctv|drive|ssd|playstation|nintendo/.test(t)) {
-      return '/images/listings/smartphone-5g.jpg';
-    }
-    return '/images/listings/business-laptop-i5.jpg';
-  }
-
-  return '/images/listings/business-laptop-i5.jpg';
-}
-
 async function run() {
-  // 0. Ensure Mining Supplies & Industrial PPE category exists (idempotent upsert)
+  // 1. Ensure Mining Supplies & PPE category exists (idempotent upsert)
   await pool.query(
     `INSERT INTO categories (slug, name, description, is_active, sort_order)
      VALUES (
        'mining-supplies',
        'Mining Supplies & PPE',
-       'Mine-compliant hard hats, cap lamps, reflective overalls, respirators, gumboots, and industrial safety gear for Solwezi, Kalumbila & Manyama.',
+       'Mine-compliant hard hats, cap lamps, reflective overalls, respirators, steel-toe boots, and industrial safety gear.',
        TRUE,
        8
      )
      ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, is_active = TRUE`
   );
 
-  // 0b. Seed 20 curated listings (5 Men's Clothes, 5 Women's Clothes, 5 Kids' Clothes, 5 Mining Supplies)
   const sellerRes = await pool.query<{ id: string }>(
-    `SELECT id FROM users WHERE email = 'seller.demo@zambid.local' OR role_hint = 'seller' ORDER BY created_at ASC LIMIT 1`
-  ).catch(() => pool.query<{ id: string }>(`SELECT id FROM users ORDER BY created_at ASC LIMIT 1`));
-  const sellerId = sellerRes.rows[0]?.id;
-
-  let addedNew = 0;
-  if (sellerId) {
-    const catRes = await pool.query<{ id: string; slug: string }>(`SELECT id, slug FROM categories`);
-    const catMap = new Map(catRes.rows.map((r) => [r.slug, r.id]));
-    const distRes = await pool.query<{ id: string; code: string }>(`SELECT id, code FROM districts`);
-    const distMap = new Map(distRes.rows.map((r) => [r.code, r.id]));
-    const ppRes = await pool.query<{ id: string }>(`SELECT id FROM pickup_points LIMIT 1`);
-    const pickupId = ppRes.rows[0]?.id ?? null;
-
-    for (const item of NEW_CURATED_LISTINGS) {
-      const catId = catMap.get(item.categorySlug);
-      const distId = distMap.get(item.districtCode) ?? distRes.rows[0]?.id;
-      if (!catId || !distId) continue;
-
-      const ins = await pool.query<{ id: string }>(
-        `INSERT INTO listings (
-           seller_id, category_id, district_id, pickup_point_id,
-           slug, title, description, condition, listing_type,
-           price_ngwee, quantity_available, inspection_eligible, status
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,5,TRUE,'active')
-         ON CONFLICT (slug) DO NOTHING
-         RETURNING id`,
-        [
-          sellerId,
-          catId,
-          distId,
-          pickupId,
-          item.slug,
-          item.title,
-          item.description,
-          item.condition,
-          item.listingType,
-          item.priceNgwee,
-        ]
-      );
-      if (ins.rows[0]) {
-        await pool.query(
-          `INSERT INTO listing_media (listing_id, url, alt_text, sort_order) VALUES ($1, $2, $3, 0)`,
-          [ins.rows[0].id, item.imageUrl, item.title]
-        );
-        addedNew++;
-      }
-    }
-  }
-  console.log('[clean] Added curated Men/Women/Kids Clothes & Mining Supplies listings:', addedNew);
-
-  const archived = await pool.query(
-    `UPDATE listings SET status = 'removed', updated_at = NOW()
-     WHERE title ILIKE '%(Offer Test)%' AND status <> 'removed'
-     RETURNING id`
+    `SELECT id FROM users WHERE email = 'seller.demo@zambid.local' ORDER BY created_at ASC LIMIT 1`
   );
-  console.log('[clean] Archived Offer Test listings:', archived.rowCount ?? 0);
+  const fallbackUser = sellerRes.rows[0]
+    ? sellerRes
+    : await pool.query<{ id: string }>(`SELECT id FROM users ORDER BY created_at ASC LIMIT 1`);
+  const sellerId = fallbackUser.rows[0]?.id;
+  if (!sellerId) throw new Error('No users found in database; run db:seed first.');
 
-  // 1. Sync exact verified studio photos for laptops, smartphones, TVs & printers
-  let syncedListings = 0;
-  for (const [slug, url] of Object.entries(VERIFIED_LISTING_PHOTOS)) {
-    const lRes = await pool.query<{ id: string; title: string; media_id: string | null; url: string | null }>(
-      `SELECT l.id, l.title, m.id AS media_id, m.url
-       FROM listings l
-       LEFT JOIN listing_media m ON m.listing_id = l.id AND m.sort_order = 0
-       WHERE l.slug = $1 LIMIT 1`,
-      [slug]
+  const catRes = await pool.query<{ id: string; slug: string }>(`SELECT id, slug FROM categories`);
+  const catMap = new Map(catRes.rows.map((r) => [r.slug, r.id]));
+  const distRes = await pool.query<{ id: string; code: string }>(`SELECT id, code FROM districts`);
+  const distMap = new Map(distRes.rows.map((r) => [r.code, r.id]));
+  const ppRes = await pool.query<{ id: string }>(`SELECT id FROM pickup_points LIMIT 1`);
+  const pickupId = ppRes.rows[0]?.id ?? null;
+
+  const publicDir = path.resolve(process.cwd(), '../web/public');
+  let missingOnDisk = 0;
+  const flagshipSlugs: string[] = [];
+
+  // 2. Upsert all 24 flagship listings (3 per category, 24 completely unique photos)
+  for (const item of FLAGSHIP_24_LISTINGS) {
+    const catId = catMap.get(item.categorySlug);
+    const distId = distMap.get(item.districtCode) ?? distRes.rows[0]?.id;
+    if (!catId || !distId) continue;
+
+    flagshipSlugs.push(item.slug);
+
+    const upRes = await pool.query<{ id: string }>(
+      `INSERT INTO listings (
+         seller_id, category_id, district_id, pickup_point_id,
+         slug, title, description, condition, listing_type,
+         price_ngwee, quantity_available, inspection_eligible, status
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,5,TRUE,'active')
+       ON CONFLICT (slug) DO UPDATE SET
+         category_id = EXCLUDED.category_id,
+         district_id = EXCLUDED.district_id,
+         title = EXCLUDED.title,
+         description = EXCLUDED.description,
+         price_ngwee = EXCLUDED.price_ngwee,
+         status = 'active',
+         updated_at = NOW()
+       RETURNING id`,
+      [
+        sellerId,
+        catId,
+        distId,
+        pickupId,
+        item.slug,
+        item.title,
+        item.description,
+        item.condition,
+        item.listingType,
+        item.priceNgwee,
+      ]
     );
-    const row = lRes.rows[0];
-    if (!row || row.url === url) continue;
-    if (row.media_id) {
-      await pool.query('UPDATE listing_media SET url = $1 WHERE id = $2', [url, row.media_id]);
+
+    const listingId = upRes.rows[0]!.id;
+    const mRes = await pool.query<{ id: string }>(
+      `SELECT id FROM listing_media WHERE listing_id = $1 AND sort_order = 0 LIMIT 1`,
+      [listingId]
+    );
+    if (mRes.rows[0]) {
+      await pool.query(`UPDATE listing_media SET url = $1, alt_text = $2 WHERE id = $3`, [
+        item.imageUrl,
+        item.title,
+        mRes.rows[0].id,
+      ]);
     } else {
       await pool.query(
-        'INSERT INTO listing_media (listing_id, url, alt_text, sort_order) VALUES ($1, $2, $3, 0)',
-        [row.id, url, row.title]
+        `INSERT INTO listing_media (listing_id, url, alt_text, sort_order) VALUES ($1, $2, $3, 0)`,
+        [listingId, item.imageUrl, item.title]
       );
     }
-    syncedListings++;
-  }
-  console.log('[clean] Synced verified hardware/electronics studio photos:', syncedListings);
 
-  // 2. Sync exact verified Zambian real estate & rental photos
-  let syncedProperties = 0;
+    const diskPath = path.join(publicDir, item.imageUrl.replace(/^\//, ''));
+    if (!fs.existsSync(diskPath)) missingOnDisk++;
+  }
+
+  // 3. Soft-archive excess bulk-seeded listings (NO DELETE / NO WIPE) so every category shows ONLY 3 unique items with 3 unique photos
+  const archivedRes = await pool.query(
+    `UPDATE listings
+     SET status = 'removed', updated_at = NOW()
+     WHERE status = 'active'
+       AND NOT (slug = ANY($1::text[]))`,
+    [flagshipSlugs]
+  );
+
+  // 4. Sync verified property & service photos
   for (const [slug, urls] of Object.entries(VERIFIED_PROPERTY_PHOTOS)) {
-    const res = await pool.query(
+    await pool.query(
       `UPDATE properties SET image_urls = $2::jsonb, updated_at = NOW()
        WHERE slug = $1 AND image_urls IS DISTINCT FROM $2::jsonb`,
       [slug, JSON.stringify(urls)]
     );
-    syncedProperties += res.rowCount ?? 0;
   }
-  console.log('[clean] Synced verified Zambian property photos:', syncedProperties);
-
-  // 3. Sync exact verified local services & trades photos
-  let syncedServices = 0;
   for (const [slug, urls] of Object.entries(VERIFIED_SERVICE_PHOTOS)) {
-    const res = await pool.query(
+    await pool.query(
       `UPDATE service_listings SET image_urls = $2::jsonb, updated_at = NOW()
        WHERE slug = $1 AND image_urls IS DISTINCT FROM $2::jsonb`,
       [slug, JSON.stringify(urls)]
     );
-    syncedServices += res.rowCount ?? 0;
-  }
-  console.log('[clean] Synced verified service/trade photos:', syncedServices);
-
-  // 4. Re-map ALL non-pinned active listings to accurate, verified, existing-on-disk studio photos
-  const keepUrls = new Set(Object.values(VERIFIED_LISTING_PHOTOS));
-  const publicDir = path.resolve(process.cwd(), '../web/public');
-
-  const rows = await pool.query<{
-    id: string;
-    slug: string;
-    title: string;
-    cat: string;
-    media_id: string | null;
-    url: string | null;
-  }>(
-    `SELECT l.id, l.slug, l.title, c.slug AS cat, m.id AS media_id, m.url
-     FROM listings l
-     INNER JOIN categories c ON c.id = l.category_id
-     LEFT JOIN listing_media m ON m.listing_id = l.id AND m.sort_order = 0
-     WHERE l.status = 'active'`
-  );
-
-  let updatedCount = 0;
-  let missingOnDisk = 0;
-  for (const r of rows.rows) {
-    if (r.url && keepUrls.has(r.url)) continue;
-    const accurateUrl = pickAccuratePhoto(r.cat, r.title);
-    if (r.url !== accurateUrl) {
-      if (r.media_id) {
-        await pool.query('UPDATE listing_media SET url = $1 WHERE id = $2', [accurateUrl, r.media_id]);
-      } else {
-        await pool.query(
-          'INSERT INTO listing_media (listing_id, url, alt_text, sort_order) VALUES ($1, $2, $3, 0)',
-          [r.id, accurateUrl, r.title]
-        );
-      }
-      updatedCount++;
-    }
-    const diskPath = path.join(publicDir, accurateUrl.replace(/^\//, ''));
-    if (!fs.existsSync(diskPath)) missingOnDisk++;
   }
 
-  console.log('[clean] Updated active listings to accurate category/item photos:', updatedCount);
+  console.log('[clean] Active flagship listings curated (3 per category x 8 categories):', flagshipSlugs.length);
+  console.log('[clean] Unique flagship photos verified:', new Set(FLAGSHIP_24_LISTINGS.map((x) => x.imageUrl)).size);
+  console.log('[clean] Soft-archived excess bulk listings (no rows deleted):', archivedRes.rowCount ?? 0);
   console.log('[clean] Missing image files on disk (MUST BE 0):', missingOnDisk);
   await pool.end();
 }

@@ -1,6 +1,8 @@
 package com.lamtoninvestments.potai;
 
+import android.annotation.SuppressLint;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
@@ -10,25 +12,30 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     private long lastBackPressMs = 0L;
 
+    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
+            webView.setClickable(true);
+            webView.setFocusable(true);
+            webView.setFocusableInTouchMode(true);
+
             WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
             settings.setDatabaseEnabled(true);
+            settings.setJavaScriptCanOpenWindowsAutomatically(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setBuiltInZoomControls(false);
             settings.setDisplayZoomControls(false);
 
-            // Expose native runtime metadata for Self-Hosted Potai OTA Updater
-            webView.post(() -> webView.evaluateJavascript(
-                "window.__POTAI_NATIVE__ = { platform: 'android', nativeVersion: '1.0.0', channel: 'production', otaEnabled: true };",
-                null
-            ));
+            CookieManager cookieManager = CookieManager.getInstance();
+            cookieManager.setAcceptCookie(true);
+            cookieManager.setAcceptThirdPartyCookies(webView, true);
         }
 
         // Enterprise Android Back-Button Navigation (history back, double-tap to exit at root)
