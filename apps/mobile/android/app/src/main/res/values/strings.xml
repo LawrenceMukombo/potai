@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Potai</string>
+    <string name="title_activity_main">Potai</string>
+    <string name="package_name">com.lamtoninvestments.potai</string>
+    <string name="custom_url_scheme">com.lamtoninvestments.potai</string>
+</resources>

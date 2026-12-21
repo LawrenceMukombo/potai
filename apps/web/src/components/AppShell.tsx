@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { ZamBidLogo } from '@/components/ZamBidLogo';
 import { AiChatWidget } from '@/components/AiChatWidget';
+import { MobileOtaUpdater } from '@/components/MobileOtaUpdater';
 import { apiFetch, formatZmwClient } from '@/lib/api';
 
 export interface SiteConfigData {
@@ -1167,6 +1168,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
         {/* Floating AI Shopping, Real Estate & Trades Concierge */}
         <AiChatWidget />
+        {/* Self-Hosted Mobile OTA Update Prompt (Android APK / iOS) */}
+        <MobileOtaUpdater />
       </div>
     </LowDataContext.Provider>
   );

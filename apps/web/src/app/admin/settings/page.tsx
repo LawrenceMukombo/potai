@@ -18,6 +18,7 @@ import { apiFetch } from '@/lib/api';
 import { useSiteConfig, type SiteConfigData } from '@/components/AppShell';
 import { ZamBidLogo } from '@/components/ZamBidLogo';
 import { CommissionRulesPanel } from '@/components/CommissionRulesPanel';
+import { MobileOtaPanel } from '@/components/MobileOtaPanel';
 
 interface AuditEventItem {
   id: string;
@@ -499,6 +500,9 @@ export default function AdminSiteSettingsPage() {
 
       {/* 4. Configurable Category & Value Commission Rules */}
       <CommissionRulesPanel />
+
+      {/* 4b. Self-Hosted Mobile OTA Updates (Android APK & iOS) */}
+      <MobileOtaPanel />
 
       {/* 5. Configuration Audit Trail */}
       <section className="rounded-3xl border border-surface-border bg-white p-6 space-y-3">
