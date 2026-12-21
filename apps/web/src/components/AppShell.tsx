@@ -151,6 +151,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/browse?category=agriculture', label: 'Agriculture', icon: <Tag className="h-4 w-4" /> },
       { href: '/browse?category=education', label: 'Education & Books', icon: <Tag className="h-4 w-4" /> },
       { href: '/browse?category=fashion', label: 'Fashion & Apparel', icon: <Tag className="h-4 w-4" /> },
+      { href: '/browse?category=mining-supplies', label: 'Mining Supplies & PPE', icon: <ShieldCheck className="h-4 w-4" />, badge: 'New' },
     ],
   },
   {
@@ -187,6 +188,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/ops/kyc', label: 'Ops KYC & Risk Console', icon: <ShieldCheck className="h-4 w-4" /> },
       { href: '/admin/users', label: 'User Management', icon: <UserCheck className="h-4 w-4" />, badge: 'Admin' },
       { href: '/admin/settings', label: 'Site Configuration', icon: <Settings className="h-4 w-4" />, badge: 'Admin' },
+      { href: '/feedback', label: 'Tester Feedback & Reviews', icon: <Heart className="h-4 w-4" />, badge: 'Rate' },
     ],
   },
 ];
@@ -198,7 +200,8 @@ const SHOP_CATEGORIES = [
   { slug: 'hardware-tools', label: 'Hardware & Tools', desc: 'Power tools & site gear' },
   { slug: 'agriculture', label: 'Agriculture', desc: 'Farm produce & inputs' },
   { slug: 'education', label: 'Education & Books', desc: 'Desks, books & stationery' },
-  { slug: 'fashion', label: 'Fashion & Apparel', desc: 'Clothing & accessories' },
+  { slug: 'fashion', label: 'Fashion & Apparel', desc: "Men's, women's & kids' wear" },
+  { slug: 'mining-supplies', label: 'Mining Supplies & PPE', desc: 'Hard hats, overalls & safety gear' },
 ];
 
 const QUICK_CATEGORIES = [
@@ -211,6 +214,7 @@ const QUICK_CATEGORIES = [
   { href: '/browse?category=agriculture', label: 'Agriculture' },
   { href: '/browse?category=education', label: 'Education' },
   { href: '/browse?category=fashion', label: 'Fashion' },
+  { href: '/browse?category=mining-supplies', label: 'Mining PPE' },
   { href: '/browse?inspectionEligible=true', label: 'Inspectable' },
   { href: '/browse', label: 'Deals' },
   { href: '/seller/listings', label: 'Sell' },
@@ -482,6 +486,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
               <Link href="/trust" className="hidden lg:inline hover:underline">
                 Help &amp; Contact
+              </Link>
+              <Link
+                href="/feedback"
+                className="inline-flex items-center gap-1 rounded-full bg-trust-50 border border-[#198A00]/30 px-2.5 py-0.5 text-[11px] font-bold text-[#198A00] hover:bg-[#198A00] hover:text-white transition"
+              >
+                ★ Give Feedback
               </Link>
             </div>
 
