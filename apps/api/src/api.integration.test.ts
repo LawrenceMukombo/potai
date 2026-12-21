@@ -540,6 +540,12 @@ test('M3 Commerce: Auction bidding (with self-bid block) and Make an Offer -> Ac
   const acceptBody = (await acceptRes.json()) as { data: { status: string; orderNumber: string } };
   assert.equal(acceptBody.data.status, 'accepted');
   assert.ok(acceptBody.data.orderNumber.startsWith('ZB-'));
+
+  // Clean up temporary test listing so it never pollutes the live catalogue
+  await fetch(`${baseUrl}/listings/${batteryId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
 });
 
 test('Real Estate & Land: browse seeded properties, detail lookup, and viewing inquiry workflow', async () => {
