@@ -32,7 +32,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<Api
     const err = new Error(
       body?.message ||
         (res.status >= 500
-          ? 'The ZamBid API is temporarily unavailable. Please try again in a moment.'
+          ? 'The Potai API is temporarily unavailable. Please try again in a moment.'
           : `Request failed (HTTP ${res.status}).`)
     ) as Error & {
       code?: string;
