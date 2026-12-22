@@ -127,10 +127,13 @@ export default function PurchasesPage() {
     void loadPurchases();
   }, [loadPurchases]);
 
-  async function handleConfirmDelivery(orderId: string) {
+  async function handleConfirmDelivery(orderId: string, isEscrowHeld: boolean) {
     setFeedback(null);
     try {
-      const res = await apiFetch(`/orders/${orderId}/confirm-delivery`, { method: 'POST' });
+      const endpoint = isEscrowHeld
+        ? `/payments/${orderId}/confirm-delivery-release`
+        : `/orders/${orderId}/confirm-delivery`;
+      const res = await apiFetch(endpoint, { method: 'POST' });
       setFeedback({ type: 'ok', text: res.message });
       await loadPurchases();
     } catch (err) {
@@ -610,10 +613,13 @@ export default function PurchasesPage() {
                     ) && (
                       <button
                         type="button"
-                        onClick={() => handleConfirmDelivery(order.id)}
+                        onClick={() => handleConfirmDelivery(order.id, order.paymentStatus === 'protected_held')}
                         className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border-2 border-[#198A00] text-[#198A00] hover:bg-trust-50 text-xs font-bold py-2 px-4 transition"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Confirm Receipt
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {order.paymentStatus === 'protected_held'
+                          ? 'Confirm Receipt & Release Escrow'
+                          : 'Confirm Receipt'}
                       </button>
                     )}
 

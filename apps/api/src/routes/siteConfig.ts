@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { updateSiteConfigSchema } from '@zambid/shared';
 import { hasPermission } from '@zambid/policy';
+import { config } from '../config.js';
 import { query, withTransaction } from '../db.js';
 import { authenticateRequired } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -51,13 +52,16 @@ function mapSiteSettings(row: SiteSettingsRow) {
     defaultLowDataMode: row.default_low_data_mode,
     defaultCommissionBps: row.default_commission_bps,
     collectionDeskName: row.collection_desk_name,
-    complianceNotice: row.compliance_notice,
+    complianceNotice: config.protectedPaymentLive
+      ? 'Operated under Zambian Data Protection Act No. 3 of 2021 standards. Bank of Zambia (BoZ) Live Protected Escrow Payments are active for MTN MoMo, Airtel Money, Zamtel Kwacha, Cards, and Bank EFT.'
+      : row.compliance_notice,
     updatedAt: row.updated_at,
     mandatoryComplianceLocks: {
       age18PlusEnforced: true,
       kycAndSimOwnershipRequired: true,
       phonePrivacyRedactionEnforced: true,
-      nonCustodialBozGateActive: true,
+      nonCustodialBozGateActive: !config.protectedPaymentLive,
+      bozProtectedPaymentsLive: config.protectedPaymentLive,
       dataProtectionActZambia2021: true,
     },
   };

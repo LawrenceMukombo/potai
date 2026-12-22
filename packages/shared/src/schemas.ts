@@ -291,6 +291,11 @@ export const createOrderSchema = z.object({
   paymentMethod: z
     .enum([
       'pay_at_collection',
+      'mtn_momo',
+      'airtel_money',
+      'zamtel_kwacha',
+      'visa_mastercard',
+      'bank_transfer_ddacc',
       'sandbox_mtn_momo',
       'sandbox_airtel_money',
       'sandbox_zamtel_kwacha',

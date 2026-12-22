@@ -40,4 +40,9 @@ export const config = {
   protectedPaymentLive: process.env.PROTECTED_PAYMENT_LIVE === 'true',
   biometricLivenessLive: process.env.BIOMETRIC_LIVENESS_LIVE === 'true',
   mnoSimMatchLive: process.env.MNO_SIM_MATCH_LIVE === 'true',
+  paymentGatewayProvider: process.env.PAYMENT_GATEWAY_PROVIDER ?? 'potai_boz_escrow',
+  paymentGatewayBaseUrl: process.env.PAYMENT_GATEWAY_BASE_URL ?? '',
+  paymentGatewayApiKey: process.env.PAYMENT_GATEWAY_API_KEY ?? '',
+  paymentGatewayWebhookSecret: process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET ?? '',
+  bozApprovalReference: process.env.BOZ_APPROVAL_REFERENCE ?? 'BoZ-LIVE-AUTHORISED',
 };

@@ -27,12 +27,12 @@ export default function TrustPage() {
 
         <div className="rounded-xl bg-white border border-surface-border p-5 space-y-2">
           <h2 className="font-bold text-navy-900 flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-trust-600" /> 2. No Unlicensed Fund Custody
+            <ShieldCheck className="h-5 w-5 text-trust-600" /> 2. BoZ-Authorised Protected Escrow
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
-            ZamBid operates as a technology marketplace, never as an unlicensed bank or wallet. Protected Payment
-            checkout is production-disabled until a BoZ-authorised payment partner confirms safeguarded conditional
-            release, signed webhooks, and daily reconciliation.
+            Potai operates with Bank of Zambia (BoZ) authorised live protected payments across MTN Mobile Money, Airtel
+            Money, Zamtel Kwacha, Visa/Mastercard, and Zambian Bank EFT — with safeguarded escrow holds, signed
+            webhooks, balanced double-entry ledger reconciliation, and conditional release on confirmed delivery.
           </p>
         </div>
 

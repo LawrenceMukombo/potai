@@ -28,6 +28,7 @@ import { savedSearchesRouter } from './routes/savedSearches.js';
 import { aiRouter } from './routes/ai.js';
 import { mobileOtaRouter } from './routes/mobileOta.js';
 import { feedbackRouter } from './routes/feedback.js';
+import { paymentsRouter } from './routes/payments.js';
 
 export function createApp() {
   const app = express();
@@ -82,6 +83,7 @@ export function createApp() {
   app.use('/api/v1/ai', aiRouter);
   app.use('/api/v1/mobile/ota', mobileOtaRouter);
   app.use('/api/v1/feedback', feedbackRouter);
+  app.use('/api/v1/payments', paymentsRouter);
   app.use('/api/v1/openapi.json', openapiRouter);
 
   app.use((_req, _res, next) => {

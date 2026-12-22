@@ -16,7 +16,13 @@ import { calculateOrderFeeAllocation, canApproveSettlement, hasPermission } from
 import { query, withTransaction } from '../db.js';
 import { authenticateRequired, requireVerifiedTrader } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { config } from '../config.js';
 import { createNotification } from '../services/notificationsService.js';
+import {
+  getRailDisplayLabel,
+  isPrepaidRail,
+  recordProtectedEscrowPayment,
+} from '../services/paymentGatewayService.js';
 
 export const ordersRouter = Router();
 
@@ -345,13 +351,14 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
       const fees = calculateOrderFeeAllocation(itemSubtotalNgwee, deliveryFeeNgwee);
       const orderNumber = generateOrderNumber();
       const handoverCode = generateHandoverCode();
-      const isSandboxPrepaid = input.paymentMethod !== 'pay_at_collection';
-      const paymentStatus = isSandboxPrepaid ? 'protected_held' : 'pending_direct_settlement';
-      const trackingNote = isSandboxPrepaid
-        ? `Sandbox checkout paid (${input.paymentMethod.replace('sandbox_', '').toUpperCase()}). ${
+      const isPrepaid = isPrepaidRail(input.paymentMethod);
+      const paymentStatus = isPrepaid ? 'protected_held' : 'pending_direct_settlement';
+      const railLabel = getRailDisplayLabel(input.paymentMethod);
+      const trackingNote = isPrepaid
+        ? `${config.protectedPaymentLive ? 'BoZ Live Escrow Paid' : 'Sandbox Checkout Paid'} (${railLabel}). ${
             input.fulfilmentMethod === 'pickup_inspection'
-              ? 'Ready for supervised inspection handover.'
-              : 'Local district courier dispatch scheduled.'
+              ? 'Funds protected in escrow until supervised inspection handover.'
+              : 'Funds protected in escrow until local courier delivery is confirmed.'
           }`
         : input.fulfilmentMethod === 'pickup_inspection'
           ? 'Order confirmed. Pay at Zachi Computer Centre during supervised inspection.'
@@ -385,26 +392,24 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
       );
       const order = orderRes.rows[0]!;
 
-      // Balanced double-entry sandbox ledger journal when prepaid via sandbox rail
-      if (isSandboxPrepaid) {
-        const journalId = crypto.randomUUID();
+      // Record live BoZ protected escrow transaction + balanced double-entry ledger journal
+      let paymentReference: string | null = null;
+      if (isPrepaid) {
         const maskedPayer = input.payerPhone ? maskPhoneForDisplay(input.payerPhone) : null;
-        const entries: Array<{ account: string; dir: 'debit' | 'credit'; amount: number }> = [
-          { account: 'sandbox_clearing_asset', dir: 'debit', amount: fees.buyerTotalNgwee },
-          { account: 'seller_payable', dir: 'credit', amount: fees.sellerProceedsNgwee },
-          { account: 'platform_commission_payable', dir: 'credit', amount: fees.platformCommissionNgwee },
-        ];
-        if (fees.deliveryFeeNgwee > 0) {
-          entries.push({ account: 'delivery_fee_payable', dir: 'credit', amount: fees.deliveryFeeNgwee });
-        }
-        for (const e of entries) {
-          if (e.amount <= 0) continue;
-          await client.query(
-            `INSERT INTO ledger_entries (journal_id, order_id, account_code, direction, amount_ngwee, payment_rail, payer_phone_masked, is_sandbox)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)`,
-            [journalId, order.id, e.account, e.dir, e.amount, input.paymentMethod, maskedPayer]
-          );
-        }
+        const payResult = await recordProtectedEscrowPayment(client, {
+          orderId: order.id,
+          orderNumber: order.order_number,
+          buyerId,
+          sellerId: primarySellerId,
+          paymentRail: input.paymentMethod,
+          payerPhone: input.payerPhone ?? null,
+          payerPhoneMasked: maskedPayer,
+          amountNgwee: fees.buyerTotalNgwee,
+          platformFeeNgwee: fees.platformCommissionNgwee,
+          sellerNetNgwee: fees.sellerProceedsNgwee,
+          deliveryFeeNgwee: fees.deliveryFeeNgwee,
+        });
+        paymentReference = payResult.providerReference;
       }
 
       for (const line of resolvedLines) {
@@ -480,6 +485,8 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
         totalNgwee: fees.buyerTotalNgwee,
         handoverCode,
         paymentStatus,
+        paymentReference,
+        bozProtectedLive: config.protectedPaymentLive,
       };
     });
 

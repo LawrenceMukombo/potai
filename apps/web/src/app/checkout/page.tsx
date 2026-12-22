@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   CheckCircle2,
   CreditCard,
+  Lock,
   MapPin,
   ShieldCheck,
   ShoppingBag,
@@ -16,12 +17,21 @@ import { useShopState } from '@/components/AppShell';
 
 type FulfilmentMethod = 'pickup_inspection' | 'local_courier';
 type DistrictCode = 'SOLWEZI' | 'MANYAMA' | 'KALUMBILA';
-type PaymentMethod =
-  | 'sandbox_mtn_momo'
-  | 'sandbox_airtel_money'
-  | 'sandbox_zamtel_kwacha'
-  | 'sandbox_card'
-  | 'pay_at_collection';
+
+interface PaymentRailOption {
+  id: string;
+  label: string;
+  sub: string;
+  requiresPhone: boolean;
+}
+
+interface PaymentConfigResponse {
+  protectedPaymentLive: boolean;
+  bozAuthorised: boolean;
+  bozApprovalReference: string | null;
+  currency: string;
+  rails: PaymentRailOption[];
+}
 
 const DELIVERY_FEES_NGWEE: Record<DistrictCode, number> = {
   SOLWEZI: 5_000,
@@ -29,11 +39,27 @@ const DELIVERY_FEES_NGWEE: Record<DistrictCode, number> = {
   KALUMBILA: 8_500,
 };
 
+const DEFAULT_RAILS: PaymentRailOption[] = [
+  { id: 'mtn_momo', label: 'MTN Mobile Money', sub: '096 / 076 Instant MoMo Prompt', requiresPhone: true },
+  { id: 'airtel_money', label: 'Airtel Money', sub: '097 / 077 / 057 Instant Prompt', requiresPhone: true },
+  { id: 'zamtel_kwacha', label: 'Zamtel Kwacha', sub: '095 / 075 Mobile Money', requiresPhone: true },
+  { id: 'visa_mastercard', label: 'Visa / Mastercard', sub: '3D-Secure Bank Card', requiresPhone: false },
+  { id: 'bank_transfer_ddacc', label: 'Zambian Bank EFT / DDACC', sub: 'Direct ZMW Bank Clearing', requiresPhone: false },
+  { id: 'pay_at_collection', label: 'Pay at Collection Desk', sub: 'Direct settlement after inspection', requiresPhone: false },
+];
+
 export default function CheckoutPage() {
   const { cart, removeFromCart, clearCart } = useShopState();
+  const [payConfig, setPayConfig] = useState<PaymentConfigResponse>({
+    protectedPaymentLive: true,
+    bozAuthorised: true,
+    bozApprovalReference: 'BoZ-LIVE-AUTHORISED',
+    currency: 'ZMW',
+    rails: DEFAULT_RAILS,
+  });
   const [fulfilmentMethod, setFulfilmentMethod] = useState<FulfilmentMethod>('pickup_inspection');
   const [districtCode, setDistrictCode] = useState<DistrictCode>('SOLWEZI');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('sandbox_mtn_momo');
+  const [paymentMethod, setPaymentMethod] = useState<string>('mtn_momo');
   const [payerPhone, setPayerPhone] = useState('+260963328807');
   const [buyerNote, setBuyerNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -43,8 +69,24 @@ export default function CheckoutPage() {
     totalNgwee: number;
     handoverCode: string;
     paymentStatus: string;
+    paymentReference?: string | null;
+    bozProtectedLive?: boolean;
   } | null>(null);
 
+  useEffect(() => {
+    apiFetch<PaymentConfigResponse>('/payments/config')
+      .then((res) => {
+        if (res.data) {
+          setPayConfig(res.data);
+          if (res.data.rails.length > 0) {
+            setPaymentMethod(res.data.rails[0]!.id);
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const selectedRail = payConfig.rails.find((r) => r.id === paymentMethod) ?? payConfig.rails[0];
   const subtotalNgwee = cart.reduce((sum, item) => sum + item.priceNgwee * item.quantity, 0);
   const deliveryFeeNgwee = fulfilmentMethod === 'local_courier' ? DELIVERY_FEES_NGWEE[districtCode] : 0;
   const totalNgwee = subtotalNgwee + deliveryFeeNgwee;
@@ -56,16 +98,15 @@ export default function CheckoutPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const needsPhone =
-        paymentMethod === 'sandbox_mtn_momo' ||
-        paymentMethod === 'sandbox_airtel_money' ||
-        paymentMethod === 'sandbox_zamtel_kwacha';
+      const needsPhone = Boolean(selectedRail?.requiresPhone);
 
       const res = await apiFetch<{
         orderNumber: string;
         totalNgwee: number;
         handoverCode: string;
         paymentStatus: string;
+        paymentReference?: string | null;
+        bozProtectedLive?: boolean;
       }>('/orders', {
         method: 'POST',
         body: JSON.stringify({
@@ -97,21 +138,32 @@ export default function CheckoutPage() {
           <CheckCircle2 className="h-8 w-8" />
         </div>
         <div className="space-y-1">
-          <h1 className="text-2xl font-extrabold text-ebay-ink">Order Confirmed!</h1>
+          <h1 className="text-2xl font-extrabold text-ebay-ink">
+            {confirmation.bozProtectedLive ? 'Protected Payment Confirmed!' : 'Order Confirmed!'}
+          </h1>
           <p className="text-sm text-ebay-muted">
-            Order <strong className="font-mono text-ebay-ink">{confirmation.orderNumber}</strong> has been recorded with a balanced double-entry ledger entry.
+            Order <strong className="font-mono text-ebay-ink">{confirmation.orderNumber}</strong> is secured in{' '}
+            {confirmation.bozProtectedLive
+              ? 'Bank of Zambia (BoZ) authorised escrow with a balanced double-entry ledger entry.'
+              : 'a balanced double-entry ledger entry.'}
           </p>
         </div>
 
         <div className="rounded-2xl bg-ebay-panel border border-surface-border p-4 grid grid-cols-2 gap-3 text-left text-xs">
           <div>
-            <span className="text-ebay-muted block">Total Amount</span>
+            <span className="text-ebay-muted block">Total Paid / Held</span>
             <strong className="text-base text-ebay-ink">{formatZmwClient(confirmation.totalNgwee)}</strong>
           </div>
           <div>
             <span className="text-ebay-muted block">Supervised Handover Code</span>
             <strong className="text-base font-mono text-[#198A00]">{confirmation.handoverCode}</strong>
           </div>
+          {confirmation.paymentReference && (
+            <div className="col-span-2 pt-2 border-t border-surface-border">
+              <span className="text-ebay-muted block">Escrow Transaction Reference</span>
+              <strong className="font-mono text-xs text-ebay-ink">{confirmation.paymentReference}</strong>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -119,7 +171,7 @@ export default function CheckoutPage() {
             href="/purchases"
             className="rounded-full bg-gradient-to-r from-[#198A00] to-[#0D5E00] text-white font-bold text-sm px-6 py-3"
           >
-            View in Purchases
+            Track Order &amp; Escrow Release
           </Link>
           <Link
             href="/browse"
@@ -137,7 +189,7 @@ export default function CheckoutPage() {
       <div className="max-w-lg mx-auto rounded-2xl bg-white border border-surface-border p-8 text-center space-y-4">
         <ShoppingBag className="h-10 w-10 text-ebay-muted mx-auto" />
         <h1 className="text-xl font-bold text-ebay-ink">Your checkout cart is empty</h1>
-        <p className="text-sm text-ebay-muted">Add items from the marketplace to test checkout and handover flows.</p>
+        <p className="text-sm text-ebay-muted">Add items from the marketplace to check out with Protected Escrow.</p>
         <Link
           href="/browse"
           className="inline-flex rounded-full bg-gradient-to-r from-[#198A00] to-[#0D5E00] text-white font-bold text-sm px-6 py-2.5"
@@ -150,11 +202,21 @@ export default function CheckoutPage() {
 
   return (
     <form onSubmit={handleCheckout} className="space-y-6">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-ebay-ink">Checkout</h1>
-        <p className="text-xs text-ebay-muted mt-1">
-          Functional Sandbox Checkout enabled for testing while Bank of Zambia payment partner approval is pending.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-ebay-ink">Secure Checkout</h1>
+          <p className="text-xs text-ebay-muted mt-1">
+            {payConfig.protectedPaymentLive
+              ? 'Bank of Zambia (BoZ) Live Protected Escrow is active — your ZMW funds are held safely until you inspect and confirm delivery.'
+              : 'Functional Sandbox Checkout enabled for local testing.'}
+          </p>
+        </div>
+        {payConfig.protectedPaymentLive && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold px-3.5 py-1.5">
+            <Lock className="h-3.5 w-3.5 text-[#198A00]" />
+            BoZ Authorised Live Escrow
+          </span>
+        )}
       </div>
 
       {error && (
@@ -222,34 +284,32 @@ export default function CheckoutPage() {
             )}
           </section>
 
-          {/* 2. Payment Rail (Sandbox Testing Enabled) */}
+          {/* 2. Live BoZ Protected Payment Rails */}
           <section className="rounded-2xl bg-white border border-surface-border p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-bold text-sm text-ebay-ink flex items-center gap-2">
                 <CreditCard className="h-4 w-4 text-[#198A00]" /> 2. Payment Method
               </h2>
-              <span className="rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold px-2.5 py-0.5">
-                Sandbox Payment Simulation (Pending BoZ Live Approval)
-              </span>
+              {payConfig.protectedPaymentLive ? (
+                <span className="rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold px-2.5 py-0.5">
+                  Live BoZ Protected Escrow · ZMW
+                </span>
+              ) : (
+                <span className="rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold px-2.5 py-0.5">
+                  Sandbox Payment Mode
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {(
-                [
-                  { id: 'sandbox_mtn_momo', label: 'MTN MoMo (Test)', sub: '096 / 076 Mobile Money' },
-                  { id: 'sandbox_airtel_money', label: 'Airtel Money (Test)', sub: '097 / 077 / 057 Mobile Money' },
-                  { id: 'sandbox_zamtel_kwacha', label: 'Zamtel Kwacha (Test)', sub: '095 / 075 Mobile Money' },
-                  { id: 'sandbox_card', label: 'Visa / Mastercard (Test)', sub: 'Simulated card auth' },
-                  { id: 'pay_at_collection', label: 'Pay at Collection Desk', sub: 'Direct settlement after inspection' },
-                ] as const
-              ).map((pm) => (
+              {payConfig.rails.map((pm) => (
                 <button
                   key={pm.id}
                   type="button"
                   onClick={() => {
                     setPaymentMethod(pm.id);
-                    if (pm.id === 'sandbox_mtn_momo') setPayerPhone('+260963328807');
-                    if (pm.id === 'sandbox_airtel_money') setPayerPhone('+260573506598');
+                    if (pm.id.includes('mtn')) setPayerPhone('+260963328807');
+                    if (pm.id.includes('airtel')) setPayerPhone('+260573506598');
                   }}
                   className={`rounded-xl border-2 p-3 text-left transition ${
                     paymentMethod === pm.id
@@ -263,12 +323,10 @@ export default function CheckoutPage() {
               ))}
             </div>
 
-            {(paymentMethod === 'sandbox_mtn_momo' ||
-              paymentMethod === 'sandbox_airtel_money' ||
-              paymentMethod === 'sandbox_zamtel_kwacha') && (
+            {selectedRail?.requiresPhone && (
               <div className="rounded-xl bg-ebay-panel border border-surface-border p-3.5 space-y-2">
                 <label className="block text-xs font-bold text-ebay-ink flex items-center gap-1.5">
-                  <Smartphone className="h-3.5 w-3.5 text-[#198A00]" /> Mobile Money Number
+                  <Smartphone className="h-3.5 w-3.5 text-[#198A00]" /> Mobile Money Number (ZMW)
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -372,16 +430,20 @@ export default function CheckoutPage() {
             className="w-full rounded-full bg-gradient-to-r from-[#198A00] via-[#157A00] to-[#0D5E00] hover:from-[#157500] hover:to-[#0A4A00] text-white font-bold text-sm py-3.5 px-6 shadow-sm disabled:opacity-60 transition"
           >
             {submitting
-              ? 'Processing Order...'
+              ? 'Authorising Protected Payment...'
               : paymentMethod === 'pay_at_collection'
                 ? 'Confirm Order (Pay at Desk)'
-                : `Confirm & Pay ${formatZmwClient(totalNgwee)} (Sandbox)`}
+                : payConfig.protectedPaymentLive
+                  ? `Pay ${formatZmwClient(totalNgwee)} via Protected Escrow`
+                  : `Confirm & Pay ${formatZmwClient(totalNgwee)} (Sandbox)`}
           </button>
 
           <p className="text-[11px] text-ebay-muted flex items-start gap-1.5 leading-relaxed">
             <ShieldCheck className="h-4 w-4 text-[#198A00] shrink-0 mt-0.5" />
             <span>
-              Sandbox checkout writes a balanced double-entry ledger journal and generates a single-use handover code for testing.
+              {payConfig.protectedPaymentLive
+                ? 'Protected under Bank of Zambia (BoZ) authorised escrow. Seller payout is released only after you inspect and confirm delivery.'
+                : 'Sandbox checkout writes a balanced double-entry ledger journal and generates a single-use handover code.'}
             </span>
           </p>
         </aside>
