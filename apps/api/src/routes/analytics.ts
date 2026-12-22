@@ -341,16 +341,18 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
         id: string;
         slug: string;
         title: string;
-        category: string;
+        service_category: string;
+        pricing_model: string;
+        suburb_area: string;
         rate_ngwee: string;
-        rate_unit: string;
         image_urls: string[] | null;
         district_code: string;
         district_name: string;
         d_lat: number | null;
         d_lng: number | null;
       }>(`
-        SELECT s.id, s.slug, s.title, s.category, s.rate_ngwee::text, s.rate_unit, s.image_urls,
+        SELECT s.id, s.slug, s.title, s.service_category, s.pricing_model, s.suburb_area,
+               s.rate_ngwee::text, s.image_urls,
                d.code AS district_code, d.name AS district_name,
                ST_Y(d.centroid) AS d_lat, ST_X(d.centroid) AS d_lng
         FROM service_listings s
@@ -440,7 +442,7 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
 
     servicesRes.rows.forEach((s, idx) => {
       const coord = resolveSuburbCoord(
-        s.title + ' ' + s.district_name,
+        s.suburb_area || s.district_name,
         s.d_lat ?? -12.1688,
         s.d_lng ?? 26.3894,
         idx + 30
@@ -454,9 +456,9 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
           id: s.id,
           slug: s.slug,
           title: s.title,
-          subtitle: `${s.category.replace(/_/g, ' ')} · ${s.district_name}`,
+          subtitle: `${s.service_category.replace(/_/g, ' ')} · ${s.suburb_area}, ${s.district_name}`,
           priceZmw: rateZmw,
-          priceLabel: `K${rateZmw.toLocaleString('en-ZM')} / ${s.rate_unit}`,
+          priceLabel: `K${rateZmw.toLocaleString('en-ZM')} (${s.pricing_model.replace(/_/g, ' ')})`,
           districtCode: s.district_code,
           imageUrl: Array.isArray(s.image_urls) ? (s.image_urls[0] ?? null) : null,
           href: `/services/${s.slug}`,
