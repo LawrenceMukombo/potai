@@ -126,7 +126,7 @@ paymentsRouter.post('/:orderId/confirm-delivery-release', authenticateRequired, 
     const isOpsFinance =
       hasPermission(actor.roles as never, 'config:manage') ||
       actor.roles.includes('superadmin') ||
-      actor.roles.includes('finance_approver');
+      actor.roles.includes('config_admin');
 
     const result = await withTransaction(async (client) => {
       const ordRes = await client.query<{
@@ -240,7 +240,7 @@ paymentsRouter.post('/:orderId/refund', authenticateRequired, async (req, res, n
     const isOpsFinance =
       hasPermission(actor.roles as never, 'config:manage') ||
       actor.roles.includes('superadmin') ||
-      actor.roles.includes('finance_approver');
+      actor.roles.includes('config_admin');
     if (!isOpsFinance) {
       throw new AppError(403, 'FORBIDDEN', 'Authorised finance or operations role required to issue escrow refunds.');
     }
