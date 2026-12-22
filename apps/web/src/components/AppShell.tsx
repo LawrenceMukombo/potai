@@ -188,7 +188,8 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/ops/kyc', label: 'Ops KYC & Risk Console', icon: <ShieldCheck className="h-4 w-4" /> },
       { href: '/admin/users', label: 'User Management', icon: <UserCheck className="h-4 w-4" />, badge: 'Admin' },
       { href: '/admin/settings', label: 'Site Configuration', icon: <Settings className="h-4 w-4" />, badge: 'Admin' },
-      { href: '/feedback', label: 'Tester Feedback & Reviews', icon: <Heart className="h-4 w-4" />, badge: 'Rate' },
+      { href: '/admin/feedback', label: 'Tester Feedback Inbox', icon: <Heart className="h-4 w-4" />, badge: 'Admin' },
+      { href: '/feedback', label: 'Give Tester Feedback', icon: <Heart className="h-4 w-4" />, badge: 'Rate' },
     ],
   },
 ];
@@ -618,6 +619,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       { href: '/ops/kyc', label: 'Ops KYC & Risk Console' },
                       { href: '/admin/users', label: 'User Management (Admin)' },
                       { href: '/admin/settings', label: 'Site Configuration (Admin)' },
+                      { href: '/admin/feedback', label: 'Tester Feedback Inbox (Admin)' },
                       { href: '/login', label: 'Sign In / Switch Account' },
                     ].map((link) => (
                       <Link
