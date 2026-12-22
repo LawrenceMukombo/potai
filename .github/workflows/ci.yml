@@ -36,6 +36,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build internal workspace packages
+        run: |
+          pnpm --filter @zambid/shared build
+          pnpm --filter @zambid/policy build
+
       - name: Typecheck all packages
         run: pnpm run check
 
