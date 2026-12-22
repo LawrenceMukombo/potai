@@ -181,6 +181,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/purchases', label: 'Purchases & Orders', icon: <ShoppingCart className="h-4 w-4" /> },
       { href: '/saved-searches', label: 'Saved Searches & Alerts', icon: <Bell className="h-4 w-4" />, badge: 'AI' },
       { href: '/real-estate', label: 'Real Estate & Land', icon: <Home className="h-4 w-4" />, badge: 'New' },
+      { href: '/analytics', label: 'GIS Map & Analytics', icon: <Compass className="h-4 w-4" />, badge: 'GIS' },
       { href: '/messages', label: 'Messages', icon: <Compass className="h-4 w-4" /> },
       { href: '/seller/listings', label: 'Seller Listing Studio', icon: <Store className="h-4 w-4" />, badge: 'Sell' },
       { href: '/account/verification', label: 'Verification & Password', icon: <UserCheck className="h-4 w-4" /> },
@@ -207,6 +208,7 @@ const SHOP_CATEGORIES = [
 
 const QUICK_CATEGORIES = [
   { href: '/real-estate', label: 'Real Estate & Land' },
+  { href: '/analytics', label: 'GIS Map & Charts' },
   { href: '/services', label: 'Services & Trades' },
   { href: '/browse?category=electronics', label: 'Electronics' },
   { href: '/browse?category=solar-energy', label: 'Solar & Energy' },
