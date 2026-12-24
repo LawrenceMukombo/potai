@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { hasPermission } from '@zambid/policy';
-import { query } from '../db.js';
+import { query, withTransaction } from '../db.js';
 import { authenticateRequired } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -24,7 +24,13 @@ const createFeedbackSchema = z.object({
   appVersion: z.string().trim().max(40).default('1.0.0'),
 });
 
-// Public: submit tester feedback & ratings (works for both guests and signed-in users)
+function ensureAdminAccess(roles: readonly string[]) {
+  if (!hasPermission(roles as never, 'config:manage') && !roles.includes('superadmin') && !roles.includes('moderator')) {
+    throw new AppError(403, 'FORBIDDEN', 'Administrator privileges required to manage tester feedback.');
+  }
+}
+
+// Public: submit tester feedback & ratings (deduplicates accidental rapid repeat taps within 3 minutes)
 feedbackRouter.post('/', async (req, res, next) => {
   try {
     const parsed = createFeedbackSchema.safeParse(req.body);
@@ -33,6 +39,61 @@ feedbackRouter.post('/', async (req, res, next) => {
     }
 
     const input = parsed.data;
+
+    // Prevent accidental rapid double-tap duplicates from the same tester within 3 minutes
+    const recentDup = await query<{ id: string }>(
+      `SELECT id FROM tester_feedback
+       WHERE status = 'active'
+         AND LOWER(TRIM(tester_name)) = LOWER(TRIM($1))
+         AND COALESCE(LOWER(TRIM(tester_contact)), '') = COALESCE(LOWER(TRIM($2)), '')
+         AND created_at >= NOW() - INTERVAL '3 minutes'
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [input.testerName, input.testerContact ?? '']
+    );
+
+    if (recentDup.rows[0]) {
+      const upd = await query<{ id: string; tester_name: string; overall_rating: number; created_at: Date }>(
+        `UPDATE tester_feedback
+         SET overall_rating = $2,
+             ease_of_use_rating = $3,
+             speed_rating = $4,
+             design_rating = $5,
+             nps_score = $6,
+             favorite_feature = CASE WHEN LENGTH($7) > 0 THEN $7 ELSE favorite_feature END,
+             most_wanted_feature = CASE WHEN LENGTH($8) > 0 THEN $8 ELSE most_wanted_feature END,
+             issues_encountered = CASE WHEN LENGTH($9) > 0 THEN $9 ELSE issues_encountered END,
+             expectations_met = $10,
+             additional_comments = CASE WHEN LENGTH($11) > 0 THEN $11 ELSE additional_comments END
+         WHERE id = $1
+         RETURNING id, tester_name, overall_rating, created_at`,
+        [
+          recentDup.rows[0].id,
+          input.overallRating,
+          input.easeOfUseRating,
+          input.speedRating,
+          input.designRating,
+          input.npsScore,
+          input.favoriteFeature,
+          input.mostWantedFeature,
+          input.issuesEncountered,
+          input.expectationsMet,
+          input.additionalComments,
+        ]
+      );
+      res.status(200).json({
+        success: true,
+        message: 'Thank you! Your recent review has been updated cleanly (duplicate prevented).',
+        data: {
+          id: upd.rows[0]!.id,
+          testerName: upd.rows[0]!.tester_name,
+          overallRating: upd.rows[0]!.overall_rating,
+          createdAt: upd.rows[0]!.created_at,
+        },
+      });
+      return;
+    }
+
     const inserted = await query<{
       id: string;
       tester_name: string;
@@ -43,8 +104,8 @@ feedbackRouter.post('/', async (req, res, next) => {
          user_id, tester_name, tester_contact, device_type,
          overall_rating, ease_of_use_rating, speed_rating, design_rating, nps_score,
          favorite_feature, most_wanted_feature, issues_encountered, expectations_met,
-         additional_comments, app_version
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         additional_comments, app_version, status
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'active')
        RETURNING id, tester_name, overall_rating, created_at`,
       [
         req.authUser?.id ?? null,
@@ -80,7 +141,7 @@ feedbackRouter.post('/', async (req, res, next) => {
   }
 });
 
-// Public: summary statistics & recent public tester reviews (never exposes private contact info)
+// Public: summary statistics & recent active tester reviews (excludes archived entries)
 feedbackRouter.get('/summary', async (_req, res, next) => {
   try {
     const statsRes = await query<{
@@ -98,7 +159,8 @@ feedbackRouter.get('/summary', async (_req, res, next) => {
          ROUND(AVG(speed_rating)::numeric, 2)::text AS avg_speed,
          ROUND(AVG(design_rating)::numeric, 2)::text AS avg_design,
          ROUND(AVG(nps_score)::numeric, 1)::text AS avg_nps
-       FROM tester_feedback`
+       FROM tester_feedback
+       WHERE status = 'active'`
     );
 
     const recentRes = await query<{
@@ -116,6 +178,7 @@ feedbackRouter.get('/summary', async (_req, res, next) => {
       `SELECT id, tester_name, device_type, overall_rating, expectations_met,
               favorite_feature, most_wanted_feature, additional_comments, app_version, created_at
        FROM tester_feedback
+       WHERE status = 'active'
        ORDER BY created_at DESC
        LIMIT 12`
     );
@@ -150,22 +213,192 @@ feedbackRouter.get('/summary', async (_req, res, next) => {
   }
 });
 
-// Admin: full feedback list including issues & optional tester contact
+// Admin: full feedback list with duplicate detection & status filter
 feedbackRouter.get('/admin', authenticateRequired, async (req, res, next) => {
   try {
-    const roles = req.authUser!.roles;
-    if (!hasPermission(roles as never, 'config:manage') && !roles.includes('superadmin')) {
-      throw new AppError(403, 'FORBIDDEN', 'Administrator privileges required to view full tester feedback.');
+    ensureAdminAccess(req.authUser!.roles);
+
+    const rowsRes = await query<{
+      id: string;
+      tester_name: string;
+      tester_contact: string | null;
+      device_type: string;
+      overall_rating: number;
+      ease_of_use_rating: number;
+      speed_rating: number;
+      design_rating: number;
+      nps_score: number;
+      favorite_feature: string;
+      most_wanted_feature: string;
+      issues_encountered: string;
+      expectations_met: string;
+      additional_comments: string;
+      app_version: string;
+      status: 'active' | 'archived';
+      archived_at: Date | null;
+      created_at: Date;
+    }>(`SELECT * FROM tester_feedback ORDER BY created_at DESC LIMIT 300`);
+
+    // Detect active duplicates by normalized (tester_name + tester_contact)
+    const activeCounts = new Map<string, number>();
+    for (const r of rowsRes.rows) {
+      if (r.status !== 'active') continue;
+      const key = `${r.tester_name.trim().toLowerCase()}|${(r.tester_contact ?? '').trim().toLowerCase()}`;
+      activeCounts.set(key, (activeCounts.get(key) ?? 0) + 1);
     }
 
-    const rowsRes = await query(
-      `SELECT * FROM tester_feedback ORDER BY created_at DESC LIMIT 200`
-    );
+    const enriched = rowsRes.rows.map((r) => {
+      const key = `${r.tester_name.trim().toLowerCase()}|${(r.tester_contact ?? '').trim().toLowerCase()}`;
+      return {
+        ...r,
+        is_duplicate_group: r.status === 'active' && (activeCounts.get(key) ?? 0) > 1,
+      };
+    });
 
     res.json({
       success: true,
       message: 'All tester feedback entries retrieved.',
-      data: { feedback: rowsRes.rows },
+      data: { feedback: enriched },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin: soft-archive or restore a single feedback item (reversible, audited)
+feedbackRouter.patch('/admin/:id/archive', authenticateRequired, async (req, res, next) => {
+  try {
+    ensureAdminAccess(req.authUser!.roles);
+    const id = String(req.params.id ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      throw new AppError(400, 'INVALID_ID', 'Invalid feedback ID.');
+    }
+
+    const archive = req.body?.archived !== false;
+    const nextStatus = archive ? 'archived' : 'active';
+
+    const upd = await withTransaction(async (client) => {
+      const resUpd = await client.query<{ id: string; status: string }>(
+        `UPDATE tester_feedback
+         SET status = $2,
+             archived_at = CASE WHEN $2 = 'archived' THEN NOW() ELSE NULL END,
+             archived_by = CASE WHEN $2 = 'archived' THEN $3::uuid ELSE NULL END
+         WHERE id = $1
+         RETURNING id, status`,
+        [id, nextStatus, req.authUser!.id]
+      );
+      if (!resUpd.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Feedback entry not found.');
+
+      await client.query(
+        `INSERT INTO audit_events (actor_user_id, actor_role, action, resource_type, resource_id, correlation_id, metadata_json)
+         VALUES ($1, $2, $3, 'tester_feedback', $4::text, $5, $6::jsonb)`,
+        [
+          req.authUser!.id,
+          req.authUser!.roles[0] ?? 'superadmin',
+          archive ? 'feedback.archived' : 'feedback.restored',
+          id,
+          req.correlationId,
+          JSON.stringify({ status: nextStatus }),
+        ]
+      );
+
+      return resUpd.rows[0];
+    });
+
+    res.json({
+      success: true,
+      message: archive ? 'Feedback entry archived (excluded from ratings).' : 'Feedback entry restored to active.',
+      data: upd,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin: one-click safe soft-archive of all duplicate submissions (keeps richest/latest entry per tester)
+feedbackRouter.post('/admin/archive-duplicates', authenticateRequired, async (req, res, next) => {
+  try {
+    ensureAdminAccess(req.authUser!.roles);
+
+    const archivedCount = await withTransaction(async (client) => {
+      const activeRes = await client.query<{
+        id: string;
+        tester_name: string;
+        tester_contact: string | null;
+        favorite_feature: string;
+        most_wanted_feature: string;
+        issues_encountered: string;
+        additional_comments: string;
+        created_at: Date;
+      }>(
+        `SELECT id, tester_name, tester_contact, favorite_feature, most_wanted_feature,
+                issues_encountered, additional_comments, created_at
+         FROM tester_feedback
+         WHERE status = 'active'
+         ORDER BY created_at DESC`
+      );
+
+      const groups = new Map<string, typeof activeRes.rows>();
+      for (const r of activeRes.rows) {
+        const key = `${r.tester_name.trim().toLowerCase()}|${(r.tester_contact ?? '').trim().toLowerCase()}`;
+        const list = groups.get(key) ?? [];
+        list.push(r);
+        groups.set(key, list);
+      }
+
+      const idsToArchive: string[] = [];
+      for (const list of groups.values()) {
+        if (list.length <= 1) continue;
+        // Keep the single entry with the richest text detail (tie-break: newest)
+        const sorted = [...list].sort((a, b) => {
+          const scoreA =
+            a.favorite_feature.length +
+            a.most_wanted_feature.length +
+            a.issues_encountered.length +
+            a.additional_comments.length;
+          const scoreB =
+            b.favorite_feature.length +
+            b.most_wanted_feature.length +
+            b.issues_encountered.length +
+            b.additional_comments.length;
+          if (scoreB !== scoreA) return scoreB - scoreA;
+          return b.created_at.getTime() - a.created_at.getTime();
+        });
+        for (let i = 1; i < sorted.length; i++) {
+          idsToArchive.push(sorted[i]!.id);
+        }
+      }
+
+      if (idsToArchive.length === 0) return 0;
+
+      const upd = await client.query(
+        `UPDATE tester_feedback
+         SET status = 'archived', archived_at = NOW(), archived_by = $2::uuid
+         WHERE id = ANY($1::uuid[])`,
+        [idsToArchive, req.authUser!.id]
+      );
+
+      await client.query(
+        `INSERT INTO audit_events (actor_user_id, actor_role, action, resource_type, resource_id, correlation_id, metadata_json)
+         VALUES ($1, $2, 'feedback.duplicates_archived', 'tester_feedback', 'batch', $3, $4::jsonb)`,
+        [
+          req.authUser!.id,
+          req.authUser!.roles[0] ?? 'superadmin',
+          req.correlationId,
+          JSON.stringify({ archivedCount: upd.rowCount ?? 0, archivedIds: idsToArchive }),
+        ]
+      );
+
+      return upd.rowCount ?? 0;
+    });
+
+    res.json({
+      success: true,
+      message:
+        archivedCount > 0
+          ? `Safely archived ${archivedCount} duplicate feedback submission(s) while keeping the most detailed review per tester.`
+          : 'No active duplicate feedback submissions found.',
+      data: { archivedCount },
     });
   } catch (err) {
     next(err);

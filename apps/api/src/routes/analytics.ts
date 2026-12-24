@@ -169,6 +169,7 @@ analyticsRouter.get('/overview', async (_req, res, next) => {
                ROUND(AVG(design_rating)::numeric, 2)::text AS avg_design,
                ROUND(AVG(nps_score)::numeric, 1)::text AS avg_nps
         FROM tester_feedback
+        WHERE status = 'active'
       `).catch(() => ({
         rows: [{ total_count: '0', avg_overall: '0', avg_ease: '0', avg_speed: '0', avg_design: '0', avg_nps: '0' }],
       })),
