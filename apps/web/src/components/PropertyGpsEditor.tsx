@@ -136,7 +136,11 @@ export function PropertyGpsEditor({
       L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(map);
 
       const cfg = getPotaiBasemap(hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard');
-      tileLayerRef.current = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom }).addTo(map);
+      tileLayerRef.current = L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        maxZoom: cfg.maxZoom,
+        maxNativeZoom: cfg.maxNativeZoom,
+      }).addTo(map);
 
       const pin = L.circleMarker([lat, lng], {
         radius: 10,
@@ -191,9 +195,11 @@ export function PropertyGpsEditor({
       const L = (await import('leaflet')).default;
       if (tileLayerRef.current) tileLayerRef.current.remove();
       const cfg = getPotaiBasemap(basemap);
-      tileLayerRef.current = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom }).addTo(
-        mapRef.current
-      );
+      tileLayerRef.current = L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        maxZoom: cfg.maxZoom,
+        maxNativeZoom: cfg.maxNativeZoom,
+      }).addTo(mapRef.current);
     }
     void swap();
   }, [basemap]);

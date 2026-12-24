@@ -167,7 +167,11 @@ export function PotaiGisMap({ features, heightClass = 'h-[480px]' }: PotaiGisMap
       L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(map);
 
       const cfg = getPotaiBasemap(hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard');
-      const tl = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom });
+      const tl = L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        maxZoom: cfg.maxZoom,
+        maxNativeZoom: cfg.maxNativeZoom,
+      });
       tl.on('tileerror', () => setTileError(true));
       tl.on('tileload', () => setTileError(false));
       tl.addTo(map);
@@ -217,7 +221,11 @@ export function PotaiGisMap({ features, heightClass = 'h-[480px]' }: PotaiGisMap
       if (tileLayerRef.current) tileLayerRef.current.remove();
       setTileError(false);
       const cfg = getPotaiBasemap(basemap);
-      const tl = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom });
+      const tl = L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        maxZoom: cfg.maxZoom,
+        maxNativeZoom: cfg.maxNativeZoom,
+      });
       tl.on('tileerror', () => setTileError(true));
       tl.on('tileload', () => setTileError(false));
       tl.addTo(mapRef.current);

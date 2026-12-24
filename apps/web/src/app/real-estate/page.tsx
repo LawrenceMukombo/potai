@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Bath,
@@ -23,7 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, formatZmwClient } from '@/lib/api';
-import { RealEstateExplorerMap } from '@/components/RealEstateExplorerMap';
+import { RealEstateExplorerMap, type SpatialFilterState } from '@/components/RealEstateExplorerMap';
+import { formatDistanceLabel } from '@/components/leafletBasemaps';
 import {
   formatPricePeriod,
   formatPropertyInquiryStatus,
@@ -127,6 +128,20 @@ export default function RealEstatePage() {
   const [maxPriceZmw, setMaxPriceZmw] = useState('');
   const [minBedrooms, setMinBedrooms] = useState('');
   const [sort, setSort] = useState('newest');
+  const [spatialFilter, setSpatialFilter] = useState<SpatialFilterState | null>(null);
+  const [clearPinSignal, setClearPinSignal] = useState(0);
+
+  const displayedProperties = useMemo(() => {
+    if (!spatialFilter?.active) return properties;
+    const allowed = new Set(spatialFilter.matchingIds);
+    return properties
+      .filter((p) => allowed.has(p.id))
+      .sort((a, b) => {
+        const da = spatialFilter.distanceById[a.id] ?? Number.POSITIVE_INFINITY;
+        const db = spatialFilter.distanceById[b.id] ?? Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+  }, [properties, spatialFilter]);
 
   // Owner CRUD & Inquiries state
   const [myProperties, setMyProperties] = useState<PropertyItem[]>([]);
@@ -438,7 +453,11 @@ export default function RealEstatePage() {
         <div className="space-y-5">
           {/* Interactive Buyer GIS Map & Multi-Photo Property Popup Explorer */}
           {!loading && properties.length > 0 && (
-            <RealEstateExplorerMap properties={properties} />
+            <RealEstateExplorerMap
+              properties={properties}
+              onSpatialFilterChange={setSpatialFilter}
+              clearPinSignal={clearPinSignal}
+            />
           )}
 
           {/* Filter Bar */}
@@ -548,6 +567,30 @@ export default function RealEstatePage() {
             </div>
           </div>
 
+          {/* Live GIS Spatial Radius Filter Banner */}
+          {spatialFilter?.active && !loading && (
+            <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-950">
+                <MapPin className="h-4 w-4 text-[#2563EB] shrink-0" />
+                <span>
+                  Showing {displayedProperties.length} of {properties.length}{' '}
+                  {displayedProperties.length === 1 ? 'property' : 'properties'}
+                  {spatialFilter.radiusKm > 0
+                    ? ` within ${spatialFilter.radiusKm} km of your GIS pin`
+                    : ' sorted nearest to your GIS pin'}
+                  {spatialFilter.radiusKm > 0 ? ' (sorted nearest first)' : ''}.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClearPinSignal((n) => n + 1)}
+                className="rounded-full bg-white border border-blue-300 hover:bg-blue-100 px-3 py-1 text-xs font-bold text-blue-900"
+              >
+                Clear GIS Pin
+              </button>
+            </div>
+          )}
+
           {/* Results */}
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -557,16 +600,38 @@ export default function RealEstatePage() {
             </div>
           ) : error ? (
             <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">{error}</div>
-          ) : properties.length === 0 ? (
-            <div className="rounded-2xl border border-surface-border bg-white p-10 text-center space-y-2">
-              <p className="font-bold text-ebay-ink">No properties match your current filters.</p>
-              <p className="text-xs text-ebay-muted">Try clearing filters or advertise a property in this area.</p>
+          ) : displayedProperties.length === 0 ? (
+            <div className="rounded-2xl border border-surface-border bg-white p-10 text-center space-y-3">
+              {spatialFilter?.active ? (
+                <>
+                  <p className="font-bold text-ebay-ink">
+                    0 properties found within {spatialFilter.radiusKm} km of your GIS pin.
+                  </p>
+                  <p className="text-xs text-ebay-muted max-w-md mx-auto">
+                    Drag your blue pin closer to Solwezi, Manyama, or Kalumbila on the map above, increase the radius
+                    slider, or clear the pin to view all {properties.length} properties.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setClearPinSignal((n) => n + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white px-4 py-2 text-xs font-bold"
+                  >
+                    Clear GIS Pin &amp; Show All Properties
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="font-bold text-ebay-ink">No properties match your current filters.</p>
+                  <p className="text-xs text-ebay-muted">Try clearing filters or advertise a property in this area.</p>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-              {properties.map((p) => {
+              {displayedProperties.map((p) => {
                 const cover = p.imageUrls[0] ?? '/images/properties/modern-solwezi-house.jpg';
                 const periodLabel = formatPricePeriod(p.pricePeriod);
+                const distFromPin = spatialFilter?.active ? spatialFilter.distanceById[p.id] : undefined;
                 return (
                   <Link
                     key={p.id}
@@ -595,6 +660,12 @@ export default function RealEstatePage() {
                           {formatPropertyType(p.propertyType)}
                         </span>
                       </div>
+                      {typeof distFromPin === 'number' && (
+                        <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#2563EB]/95 text-white px-2.5 py-1 text-[11px] font-bold shadow-md">
+                          <MapPin className="h-3 w-3" />
+                          {formatDistanceLabel(distFromPin)} from your pin
+                        </span>
+                      )}
                       {p.status === 'under_offer' && (
                         <span className="absolute top-3 right-3 rounded-full bg-[#DE2010] text-white px-2.5 py-1 text-[11px] font-bold">
                           Under Offer

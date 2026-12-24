@@ -6,6 +6,7 @@ export interface BasemapDef {
   url: string;
   attribution: string;
   maxZoom: number;
+  maxNativeZoom: number;
 }
 
 export function getPotaiBasemap(id: PotaiBasemapId): BasemapDef {
@@ -20,7 +21,8 @@ export function getPotaiBasemap(id: PotaiBasemapId): BasemapDef {
       url: cartoKey && !base.includes('key=') ? `${base}?key=${encodeURIComponent(cartoKey)}` : base,
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      maxZoom: 19,
+      maxZoom: 20,
+      maxNativeZoom: 19,
     };
   }
 
@@ -32,7 +34,8 @@ export function getPotaiBasemap(id: PotaiBasemapId): BasemapDef {
       url: cartoKey ? `${base}?key=${encodeURIComponent(cartoKey)}` : base,
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      maxZoom: 19,
+      maxZoom: 20,
+      maxNativeZoom: 19,
     };
   }
 
@@ -42,7 +45,8 @@ export function getPotaiBasemap(id: PotaiBasemapId): BasemapDef {
       label: 'Satellite',
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
-      maxZoom: 18,
+      maxZoom: 20,
+      maxNativeZoom: 17,
     };
   }
 
@@ -51,7 +55,8 @@ export function getPotaiBasemap(id: PotaiBasemapId): BasemapDef {
     label: 'OpenStreetMap',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19,
+    maxZoom: 20,
+    maxNativeZoom: 19,
   };
 }
 

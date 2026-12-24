@@ -54,11 +54,26 @@ export interface MapPropertyItem {
   districtName: string;
 }
 
-interface RealEstateExplorerMapProps {
-  properties: MapPropertyItem[];
+export interface SpatialFilterState {
+  active: boolean;
+  matchingIds: string[];
+  distanceById: Record<string, number>;
+  radiusKm: number;
+  lat: number;
+  lng: number;
 }
 
-export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps) {
+interface RealEstateExplorerMapProps {
+  properties: MapPropertyItem[];
+  onSpatialFilterChange?: (filter: SpatialFilterState | null) => void;
+  clearPinSignal?: number;
+}
+
+export function RealEstateExplorerMap({
+  properties,
+  onSpatialFilterChange,
+  clearPinSignal = 0,
+}: RealEstateExplorerMapProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import('leaflet').Map | null>(null);
@@ -66,6 +81,7 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
   const pinsLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
   const buyerLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
   const measureLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const shouldFlyToPinRef = useRef(false);
 
   const [basemap, setBasemap] = useState<PotaiBasemapId>(() =>
     hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard'
@@ -88,6 +104,17 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
 
   const [selectedProperty, setSelectedProperty] = useState<MapPropertyItem | null>(null);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [basemapNotice, setBasemapNotice] = useState<string | null>(null);
+
+  // Respond to external Clear Pin button clicks from the property grid banner
+  useEffect(() => {
+    if (clearPinSignal > 0) {
+      setBuyerLocation(null);
+      setRadiusKm(0);
+      setGeoMessage(null);
+      setPickingBuyerPin(false);
+    }
+  }, [clearPinSignal]);
 
   const mappedProperties = useMemo(() => {
     return properties
@@ -107,6 +134,40 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
         return 0;
       });
   }, [properties, buyerLocation, radiusKm]);
+
+  // Sync spatial radius filter live up to the Real Estate property cards grid
+  useEffect(() => {
+    if (!onSpatialFilterChange) return;
+    if (!buyerLocation) {
+      onSpatialFilterChange(null);
+      return;
+    }
+    const matchingIds: string[] = [];
+    const distanceById: Record<string, number> = {};
+    for (const entry of mappedProperties) {
+      matchingIds.push(entry.property.id);
+      if (entry.distKm !== null) {
+        distanceById[entry.property.id] = entry.distKm;
+      }
+    }
+    onSpatialFilterChange({
+      active: true,
+      matchingIds,
+      distanceById,
+      radiusKm,
+      lat: buyerLocation.lat,
+      lng: buyerLocation.lng,
+    });
+  }, [buyerLocation, radiusKm, mappedProperties, onSpatialFilterChange]);
+
+  // Close popup if selected property falls outside updated radius
+  useEffect(() => {
+    if (!selectedProperty) return;
+    const stillVisible = mappedProperties.some((e) => e.property.id === selectedProperty.id);
+    if (!stillVisible) {
+      setSelectedProperty(null);
+    }
+  }, [mappedProperties, selectedProperty]);
 
   const totalMeasuredKm = useMemo(() => {
     if (measurePoints.length < 2) return 0;
@@ -150,7 +211,21 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(map);
 
       const cfg = getPotaiBasemap(hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard');
-      const tl = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom }).addTo(map);
+      const tl = L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        maxZoom: cfg.maxZoom,
+        maxNativeZoom: cfg.maxNativeZoom,
+      }).addTo(map);
+      if (cfg.id.startsWith('carto_')) {
+        let errorCount = 0;
+        tl.on('tileerror', () => {
+          errorCount += 1;
+          if (errorCount === 4) {
+            setBasemapNotice('CARTO basemap tiles could not load — switched to OpenStreetMap fallback.');
+            setBasemap('osm_standard');
+          }
+        });
+      }
 
       map.on('mousemove', (e: import('leaflet').LeafletMouseEvent) => {
         setCursorCoords({
@@ -196,9 +271,24 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       const L = (await import('leaflet')).default;
       if (tileLayerRef.current) tileLayerRef.current.remove();
       const cfg = getPotaiBasemap(basemap);
-      tileLayerRef.current = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom }).addTo(
-        mapRef.current
-      );
+      const tl = L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        maxZoom: cfg.maxZoom,
+        maxNativeZoom: cfg.maxNativeZoom,
+      }).addTo(mapRef.current);
+      if (cfg.id.startsWith('carto_')) {
+        let errorCount = 0;
+        tl.on('tileerror', () => {
+          errorCount += 1;
+          if (errorCount === 4) {
+            setBasemapNotice('CARTO basemap tiles could not load — switched to OpenStreetMap fallback.');
+            setBasemap('osm_standard');
+          }
+        });
+      } else if (cfg.id !== 'osm_standard') {
+        setBasemapNotice(null);
+      }
+      tileLayerRef.current = tl;
     }
     void swap();
   }, [basemap]);
@@ -216,9 +306,12 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
         return;
       }
       if (pickingBuyerPin) {
+        shouldFlyToPinRef.current = true;
         setBuyerLocation({ lat, lng, label: `Custom Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})` });
         setPickingBuyerPin(false);
-        setGeoMessage(`Your GIS reference pin is set at ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
+        setGeoMessage(
+          `GIS pin dropped at ${lat.toFixed(4)}, ${lng.toFixed(4)}. Drag the blue pin or adjust the radius slider to filter properties live.`
+        );
         if (radiusKm === 0) setRadiusKm(15);
       }
     };
@@ -248,7 +341,7 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
     void drawMeasure();
   }, [measurePoints]);
 
-  // Draw buyer GIS pin & radius circle
+  // Draw draggable buyer GIS pin & interactive radius circle
   useEffect(() => {
     async function renderBuyerPin() {
       if (!buyerLayerRef.current || !mapRef.current) return;
@@ -257,27 +350,62 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       group.clearLayers();
       if (!buyerLocation) return;
 
-      L.circleMarker([buyerLocation.lat, buyerLocation.lng], {
-        radius: 9,
-        fillColor: '#2563EB',
-        color: '#ffffff',
-        weight: 3,
-        fillOpacity: 1,
-      })
-        .bindTooltip('Your Selected GIS Location', { direction: 'top' })
-        .addTo(group);
-
+      let radiusCircle: import('leaflet').Circle | null = null;
       if (radiusKm > 0) {
-        L.circle([buyerLocation.lat, buyerLocation.lng], {
+        radiusCircle = L.circle([buyerLocation.lat, buyerLocation.lng], {
           radius: radiusKm * 1000,
           color: '#2563EB',
-          weight: 1.5,
+          weight: 2,
+          dashArray: '6 4',
           fillColor: '#2563EB',
-          fillOpacity: 0.08,
+          fillOpacity: 0.09,
         }).addTo(group);
       }
 
-      mapRef.current.flyTo([buyerLocation.lat, buyerLocation.lng], radiusKm > 25 ? 10 : 12, { duration: 0.8 });
+      const pinIcon = L.divIcon({
+        className: 'potai-draggable-buyer-pin',
+        html: `<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;">
+          <span style="position:absolute;inset:0;border-radius:9999px;background:rgba(37,99,235,0.28);"></span>
+          <span style="position:relative;width:16px;height:16px;border-radius:9999px;background:#2563EB;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.35);cursor:grab;"></span>
+        </div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+
+      const marker = L.marker([buyerLocation.lat, buyerLocation.lng], {
+        draggable: true,
+        icon: pinIcon,
+        zIndexOffset: 1000,
+      })
+        .bindTooltip('Your GIS Pin — drag anywhere to filter properties', { direction: 'top', offset: [0, -10] })
+        .addTo(group);
+
+      marker.on('drag', () => {
+        const pos = marker.getLatLng();
+        if (radiusCircle) {
+          radiusCircle.setLatLng(pos);
+        }
+      });
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        const lat = Number(pos.lat.toFixed(6));
+        const lng = Number(pos.lng.toFixed(6));
+        shouldFlyToPinRef.current = false;
+        setBuyerLocation({ lat, lng, label: `Custom Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})` });
+        setGeoMessage(
+          `GIS pin moved to ${lat.toFixed(4)}, ${lng.toFixed(4)} — showing properties within ${radiusKm > 0 ? `${radiusKm} km` : 'any distance'}.`
+        );
+      });
+
+      if (shouldFlyToPinRef.current) {
+        shouldFlyToPinRef.current = false;
+        if (radiusCircle) {
+          mapRef.current.fitBounds(radiusCircle.getBounds(), { padding: [32, 32], maxZoom: 14 });
+        } else {
+          mapRef.current.flyTo([buyerLocation.lat, buyerLocation.lng], 12, { duration: 0.7 });
+        }
+      }
     }
     void renderBuyerPin();
   }, [buyerLocation, radiusKm]);
@@ -329,10 +457,13 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
+        shouldFlyToPinRef.current = true;
         setBuyerLocation({ lat, lng, label: `My Device GPS (±${Math.round(pos.coords.accuracy)}m)` });
         if (radiusKm === 0) setRadiusKm(15);
         setLocating(false);
-        setGeoMessage(`Showing properties nearest to your GPS location (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
+        setGeoMessage(
+          `Showing properties nearest to your GPS location (${lat.toFixed(4)}, ${lng.toFixed(4)}). Drag the blue pin or slide the radius to adjust.`
+        );
       },
       (err) => {
         setLocating(false);
@@ -470,31 +601,17 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
             )}
 
             {buyerLocation && (
-              <>
-                <select
-                  value={radiusKm}
-                  onChange={(e) => setRadiusKm(Number(e.target.value))}
-                  aria-label="Distance radius filter"
-                  className="rounded-full border border-surface-border bg-white px-3 py-1.5 text-xs font-bold text-ebay-ink"
-                >
-                  <option value={0}>Any distance</option>
-                  <option value={5}>Within 5 km</option>
-                  <option value={15}>Within 15 km</option>
-                  <option value={50}>Within 50 km</option>
-                  <option value={120}>Within 120 km</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBuyerLocation(null);
-                    setRadiusKm(0);
-                    setGeoMessage(null);
-                  }}
-                  className="rounded-full border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                >
-                  Clear Pin
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  setBuyerLocation(null);
+                  setRadiusKm(0);
+                  setGeoMessage(null);
+                }}
+                className="rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+              >
+                Clear Pin
+              </button>
             )}
           </div>
 
@@ -532,7 +649,70 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
           </div>
         </div>
 
-        {geoMessage && (
+        {/* Interactive Live Radius Slider & Quick Presets when Buyer Pin is Active */}
+        {buyerLocation && (
+          <div className="rounded-2xl bg-blue-50/90 border border-blue-200 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-blue-950">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" />
+                <span>
+                  {radiusKm > 0
+                    ? `Radius Filter: Within ${radiusKm} km (${mappedProperties.length} matching)`
+                    : `Pin Active: All Distances (${mappedProperties.length} sorted nearest first)`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {[2, 5, 10, 15, 25, 50, 0].map((km) => (
+                  <button
+                    key={km}
+                    type="button"
+                    onClick={() => {
+                      shouldFlyToPinRef.current = true;
+                      setRadiusKm(km);
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+                      radiusKm === km
+                        ? 'bg-[#2563EB] text-white shadow-sm'
+                        : 'bg-white text-blue-900 border border-blue-200 hover:bg-blue-100'
+                    }`}
+                  >
+                    {km === 0 ? 'Any' : `${km} km`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] font-bold text-blue-900 w-10">1 km</span>
+              <input
+                type="range"
+                min={1}
+                max={100}
+                step={1}
+                aria-label="Interactive radius slider in kilometres"
+                value={radiusKm > 0 ? Math.min(radiusKm, 100) : 15}
+                onChange={(e) => {
+                  shouldFlyToPinRef.current = false;
+                  setRadiusKm(Number(e.target.value));
+                }}
+                className="flex-1 accent-[#2563EB] cursor-pointer h-2 rounded-lg"
+              />
+              <span className="text-[11px] font-bold text-blue-900 w-14 text-right">100 km</span>
+            </div>
+            <p className="text-[11px] text-blue-800">
+              Tip: <strong>Drag the blue pin</strong> anywhere on the map or slide the radius bar — both the map and the
+              property list below update instantly.
+            </p>
+          </div>
+        )}
+
+        {basemapNotice && (
+          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900">
+            {basemapNotice}
+          </div>
+        )}
+
+        {geoMessage && !buyerLocation && (
           <div className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-900">
             {geoMessage}
           </div>
