@@ -84,10 +84,11 @@ analyticsRouter.get('/overview', async (_req, res, next) => {
                COALESCE(SUM(l.price_ngwee), 0)::text AS total_value_ngwee,
                COALESCE(ROUND(AVG(l.price_ngwee)), 0)::text AS avg_price_ngwee
         FROM categories c
-        LEFT JOIN listings l ON l.category_id = c.id AND l.status = 'active'
+        INNER JOIN listings l ON l.category_id = c.id AND l.status = 'active'
         WHERE c.is_active = TRUE
         GROUP BY c.id, c.slug, c.name
-        ORDER BY COUNT(l.id) DESC, c.name ASC
+        HAVING COUNT(l.id) > 0
+        ORDER BY SUM(l.price_ngwee) DESC, c.name ASC
       `),
 
       query<{

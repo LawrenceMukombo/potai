@@ -59,16 +59,16 @@ function getTileConfig(basemap: BasemapId): { url: string; attribution: string }
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY?.trim();
 
   if (basemap === 'carto_voyager') {
-    const base = customUrl || 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+    const base = customUrl || 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
     return {
-      url: cartoKey && !base.includes('api_key=') ? `${base}?api_key=${encodeURIComponent(cartoKey)}` : base,
+      url: cartoKey && !base.includes('key=') ? `${base}?key=${encodeURIComponent(cartoKey)}` : base,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
     };
   }
   if (basemap === 'carto_positron') {
-    const base = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+    const base = 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png';
     return {
-      url: cartoKey ? `${base}?api_key=${encodeURIComponent(cartoKey)}` : base,
+      url: cartoKey ? `${base}?key=${encodeURIComponent(cartoKey)}` : base,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
     };
   }
@@ -92,7 +92,8 @@ export function PotaiGisMap({ features, heightClass = 'h-[480px]' }: PotaiGisMap
   const tileLayerRef = useRef<import('leaflet').TileLayer | null>(null);
   const markersLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
 
-  const [basemap, setBasemap] = useState<BasemapId>('carto_voyager');
+  const hasCartoKey = Boolean(process.env.NEXT_PUBLIC_CARTO_API_KEY?.trim());
+  const [basemap, setBasemap] = useState<BasemapId>(hasCartoKey ? 'carto_voyager' : 'osm_standard');
   const [tileError, setTileError] = useState(false);
   const [activeLayers, setActiveLayers] = useState<Record<GisFeature['properties']['layer'], boolean>>({
     property_rent: true,
@@ -123,7 +124,7 @@ export function PotaiGisMap({ features, heightClass = 'h-[480px]' }: PotaiGisMap
         zoomControl: true,
       });
 
-      const cfg = getTileConfig('carto_voyager');
+      const cfg = getTileConfig(hasCartoKey ? 'carto_voyager' : 'osm_standard');
       const tl = L.tileLayer(cfg.url, {
         attribution: cfg.attribution,
         maxZoom: 19,
