@@ -12,11 +12,24 @@ import {
   Compass,
   Crosshair,
   ExternalLink,
+  Layers,
   MapPin,
+  Maximize2,
+  Minimize2,
   Navigation,
+  Ruler,
+  Scan,
   X,
 } from 'lucide-react';
 import { formatZmwClient } from '@/lib/api';
+import {
+  ALL_BASEMAP_OPTIONS,
+  formatDistanceLabel,
+  getPotaiBasemap,
+  hasConfiguredCartoKey,
+  haversineDistanceKm,
+  type PotaiBasemapId,
+} from '@/components/leafletBasemaps';
 
 export interface MapPropertyItem {
   id: string;
@@ -45,28 +58,33 @@ interface RealEstateExplorerMapProps {
   properties: MapPropertyItem[];
 }
 
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import('leaflet').Map | null>(null);
+  const tileLayerRef = useRef<import('leaflet').TileLayer | null>(null);
   const pinsLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
   const buyerLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const measureLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+
+  const [basemap, setBasemap] = useState<PotaiBasemapId>(() =>
+    hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard'
+  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [cursorCoords, setCursorCoords] = useState<{ lat: number; lng: number; zoom: number }>({
+    lat: -12.1688,
+    lng: 26.3894,
+    zoom: 12,
+  });
 
   const [buyerLocation, setBuyerLocation] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [pickingBuyerPin, setPickingBuyerPin] = useState(false);
-  const [radiusKm, setRadiusKm] = useState<number>(0); // 0 = Any distance
+  const [radiusKm, setRadiusKm] = useState<number>(0);
   const [locating, setLocating] = useState(false);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
+
+  const [measuring, setMeasuring] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<Array<[number, number]>>([]);
 
   const [selectedProperty, setSelectedProperty] = useState<MapPropertyItem | null>(null);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
@@ -76,7 +94,7 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       .filter((p) => typeof p.latitude === 'number' && typeof p.longitude === 'number')
       .map((p) => {
         const distKm = buyerLocation
-          ? haversineKm(buyerLocation.lat, buyerLocation.lng, p.latitude!, p.longitude!)
+          ? haversineDistanceKm(buyerLocation.lat, buyerLocation.lng, p.latitude!, p.longitude!)
           : null;
         return { property: p, distKm };
       })
@@ -89,6 +107,29 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
         return 0;
       });
   }, [properties, buyerLocation, radiusKm]);
+
+  const totalMeasuredKm = useMemo(() => {
+    if (measurePoints.length < 2) return 0;
+    let sum = 0;
+    for (let i = 1; i < measurePoints.length; i++) {
+      sum += haversineDistanceKm(
+        measurePoints[i - 1]![0],
+        measurePoints[i - 1]![1],
+        measurePoints[i]![0],
+        measurePoints[i]![1]
+      );
+    }
+    return sum;
+  }, [measurePoints]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      setTimeout(() => mapRef.current?.invalidateSize(), 200);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   // Initialize Leaflet Map once
   useEffect(() => {
@@ -103,20 +144,34 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
         center: [-12.1688, 26.395],
         zoom: 12,
         scrollWheelZoom: true,
+        zoomControl: true,
       });
 
-      const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY?.trim();
-      const tileUrl = cartoKey
-        ? `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${encodeURIComponent(cartoKey)}`
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-      const attribution = cartoKey
-        ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+      L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(map);
 
-      L.tileLayer(tileUrl, { attribution, maxZoom: 19 }).addTo(map);
+      const cfg = getPotaiBasemap(hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard');
+      const tl = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom }).addTo(map);
 
+      map.on('mousemove', (e: import('leaflet').LeafletMouseEvent) => {
+        setCursorCoords({
+          lat: Number(e.latlng.lat.toFixed(5)),
+          lng: Number(e.latlng.lng.toFixed(5)),
+          zoom: map.getZoom(),
+        });
+      });
+      map.on('zoomend', () => {
+        const c = map.getCenter();
+        setCursorCoords({
+          lat: Number(c.lat.toFixed(5)),
+          lng: Number(c.lng.toFixed(5)),
+          zoom: map.getZoom(),
+        });
+      });
+
+      tileLayerRef.current = tl;
       pinsLayerRef.current = L.layerGroup().addTo(map);
       buyerLayerRef.current = L.layerGroup().addTo(map);
+      measureLayerRef.current = L.layerGroup().addTo(map);
       mapRef.current = map;
     }
 
@@ -126,32 +181,72 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
+        tileLayerRef.current = null;
         pinsLayerRef.current = null;
         buyerLayerRef.current = null;
+        measureLayerRef.current = null;
       }
     };
   }, []);
 
-  // Handle buyer click-to-set GIS location mode
+  // Switch basemap
+  useEffect(() => {
+    async function swap() {
+      if (!mapRef.current) return;
+      const L = (await import('leaflet')).default;
+      if (tileLayerRef.current) tileLayerRef.current.remove();
+      const cfg = getPotaiBasemap(basemap);
+      tileLayerRef.current = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom }).addTo(
+        mapRef.current
+      );
+    }
+    void swap();
+  }, [basemap]);
+
+  // Handle click events (Buyer pin drop OR distance ruler)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     const onClick = (ev: import('leaflet').LeafletMouseEvent) => {
-      if (!pickingBuyerPin) return;
       const lat = Number(ev.latlng.lat.toFixed(6));
       const lng = Number(ev.latlng.lng.toFixed(6));
-      setBuyerLocation({ lat, lng, label: `Custom Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})` });
-      setPickingBuyerPin(false);
-      setGeoMessage(`Your GIS reference pin is set at ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
-      if (radiusKm === 0) setRadiusKm(15);
+      if (measuring) {
+        setMeasurePoints((prev) => [...prev, [lat, lng]]);
+        return;
+      }
+      if (pickingBuyerPin) {
+        setBuyerLocation({ lat, lng, label: `Custom Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})` });
+        setPickingBuyerPin(false);
+        setGeoMessage(`Your GIS reference pin is set at ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
+        if (radiusKm === 0) setRadiusKm(15);
+      }
     };
 
     map.on('click', onClick);
     return () => {
       map.off('click', onClick);
     };
-  }, [pickingBuyerPin, radiusKm]);
+  }, [pickingBuyerPin, measuring, radiusKm]);
+
+  // Draw distance ruler
+  useEffect(() => {
+    async function drawMeasure() {
+      if (!measureLayerRef.current) return;
+      const L = (await import('leaflet')).default;
+      const group = measureLayerRef.current;
+      group.clearLayers();
+      if (measurePoints.length === 0) return;
+
+      for (const pt of measurePoints) {
+        L.circleMarker(pt, { radius: 5, fillColor: '#198A00', color: '#fff', weight: 2, fillOpacity: 1 }).addTo(group);
+      }
+      if (measurePoints.length >= 2) {
+        L.polyline(measurePoints, { color: '#198A00', weight: 3, dashArray: '6 6' }).addTo(group);
+      }
+    }
+    void drawMeasure();
+  }, [measurePoints]);
 
   // Draw buyer GIS pin & radius circle
   useEffect(() => {
@@ -187,7 +282,7 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
     void renderBuyerPin();
   }, [buyerLocation, radiusKm]);
 
-  // Render property pins (clicking opens rich photo-carousel preview popup)
+  // Render property pins
   useEffect(() => {
     async function renderPins() {
       if (!pinsLayerRef.current || !mapRef.current) return;
@@ -247,15 +342,38 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
     );
   };
 
+  const handleFitAll = async () => {
+    if (!mapRef.current || mappedProperties.length === 0) return;
+    const L = (await import('leaflet')).default;
+    const bounds = L.latLngBounds(
+      mappedProperties.map((e) => [e.property.latitude!, e.property.longitude!] as [number, number])
+    );
+    mapRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+  };
+
+  const toggleFullscreen = async () => {
+    if (!wrapperRef.current) return;
+    if (!document.fullscreenElement) {
+      await wrapperRef.current.requestFullscreen().catch(() => undefined);
+    } else {
+      await document.exitFullscreen().catch(() => undefined);
+    }
+  };
+
   const selectedPhotos = selectedProperty?.imageUrls?.length ? selectedProperty.imageUrls : [];
   const selectedDistKm =
     selectedProperty && buyerLocation && selectedProperty.latitude && selectedProperty.longitude
-      ? haversineKm(buyerLocation.lat, buyerLocation.lng, selectedProperty.latitude, selectedProperty.longitude)
+      ? haversineDistanceKm(buyerLocation.lat, buyerLocation.lng, selectedProperty.latitude, selectedProperty.longitude)
       : null;
 
   return (
-    <section className="rounded-3xl border border-surface-border bg-white overflow-hidden shadow-sm">
-      {/* Buyer GIS Location & Proximity Toolbar */}
+    <section
+      ref={wrapperRef}
+      className={`rounded-3xl border border-surface-border bg-white overflow-hidden shadow-sm flex flex-col ${
+        isFullscreen ? 'h-screen w-screen rounded-none' : ''
+      }`}
+    >
+      {/* Buyer GIS Location, Basemap & Pro Controls Toolbar */}
       <div className="p-4 border-b border-surface-border bg-ebay-panel/50 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -264,20 +382,42 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
             </span>
             <div>
               <h2 className="text-sm font-extrabold text-ebay-ink">
-                Interactive Property GIS Map ({mappedProperties.length} properties shown)
+                Interactive Property GIS Map ({mappedProperties.length} properties)
               </h2>
               <p className="text-[11px] text-ebay-muted">
-                Set your GIS location to measure distance &amp; filter nearby homes, or click any pin to browse all photos.
+                Switch to Satellite to inspect roofs &amp; roads, set your GIS pin, measure distance, or click any pin for photos.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* 4 Basemaps */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <Layers className="h-3.5 w-3.5 text-ebay-muted" />
+            {ALL_BASEMAP_OPTIONS.map((bm) => (
+              <button
+                key={bm.id}
+                type="button"
+                onClick={() => setBasemap(bm.id)}
+                className={`rounded-full px-2.5 py-1 font-bold transition ${
+                  basemap === bm.id
+                    ? 'bg-[#198A00] text-white'
+                    : 'bg-white border border-surface-border text-ebay-ink hover:bg-ebay-panel'
+                }`}
+              >
+                {bm.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Action Controls Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={locating}
               onClick={handleUseMyGps}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-60"
             >
               <Crosshair className="h-3.5 w-3.5" />
               {locating ? 'Locating...' : 'Use My GPS'}
@@ -285,20 +425,49 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
             <button
               type="button"
               onClick={() => {
+                setMeasuring(false);
                 setPickingBuyerPin((v) => !v);
                 setGeoMessage(
-                  !pickingBuyerPin ? 'Click anywhere on the map below to set your target GIS location.' : null
+                  !pickingBuyerPin ? 'Click anywhere on the map below to drop your GIS reference pin.' : null
                 );
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold border transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold border transition ${
                 pickingBuyerPin
                   ? 'bg-ebay-ink text-white border-ebay-ink'
                   : 'bg-white border-surface-border text-ebay-ink hover:bg-slate-50'
               }`}
             >
               <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
-              {pickingBuyerPin ? 'Tap Map Now...' : 'Drop My Pin on Map'}
+              {pickingBuyerPin ? 'Tap Map Now...' : 'Drop My Pin'}
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPickingBuyerPin(false);
+                setMeasuring((m) => !m);
+                if (measuring) setMeasurePoints([]);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold border transition ${
+                measuring
+                  ? 'bg-[#198A00] text-white border-[#198A00]'
+                  : 'bg-white border-surface-border text-ebay-ink hover:bg-slate-50'
+              }`}
+            >
+              <Ruler className="h-3.5 w-3.5" />
+              {measuring ? 'Measuring...' : 'Ruler'}
+            </button>
+
+            {measurePoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMeasurePoints([])}
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-900 px-3 py-1.5 text-xs font-extrabold"
+              >
+                <span>{formatDistanceLabel(totalMeasuredKm)}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
 
             {buyerLocation && (
               <>
@@ -321,44 +490,45 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
                     setRadiusKm(0);
                     setGeoMessage(null);
                   }}
-                  className="rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                  className="rounded-full border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                 >
                   Clear Pin
                 </button>
               </>
             )}
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex flex-wrap items-center gap-3 text-ebay-muted">
-            <span className="inline-flex items-center gap-1 font-semibold text-ebay-ink">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#198A00]" /> For Rent
-            </span>
-            <span className="inline-flex items-center gap-1 font-semibold text-ebay-ink">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#EF7D00]" /> For Sale / Land
-            </span>
-            <span className="inline-flex items-center gap-1 font-semibold text-ebay-ink">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Your GIS Pin
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             {[
               { label: 'Solwezi', center: [-12.166, 26.402] as [number, number], zoom: 13 },
               { label: 'Manyama', center: [-12.3118, 25.8546] as [number, number], zoom: 14 },
               { label: 'Kalumbila', center: [-12.2737, 25.3805] as [number, number], zoom: 13 },
-              { label: 'All NW', center: [-12.23, 25.92] as [number, number], zoom: 9 },
             ].map((b) => (
               <button
                 key={b.label}
                 type="button"
                 onClick={() => mapRef.current?.flyTo(b.center, b.zoom, { duration: 0.8 })}
-                className="rounded-full bg-white border border-surface-border hover:border-[#198A00] px-2.5 py-0.5 font-semibold text-ebay-ink"
+                className="rounded-full bg-white border border-surface-border hover:border-[#198A00] px-2.5 py-1 font-semibold text-ebay-ink"
               >
                 {b.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => void handleFitAll()}
+              className="inline-flex items-center gap-1 rounded-full bg-white border border-surface-border hover:bg-slate-50 px-2.5 py-1 font-bold text-ebay-ink"
+            >
+              <Scan className="h-3 w-3 text-[#198A00]" />
+              Fit All
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="inline-flex items-center gap-1 rounded-full bg-white border border-surface-border hover:bg-slate-50 px-2.5 py-1 font-bold text-ebay-ink"
+            >
+              {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              {isFullscreen ? 'Exit' : 'Fullscreen'}
+            </button>
           </div>
         </div>
 
@@ -370,8 +540,13 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
       </div>
 
       {/* Interactive Map + Rich Multi-Photo Property Popup Card */}
-      <div className="relative">
-        <div ref={mapElRef} className={`w-full h-[460px] z-0 ${pickingBuyerPin ? 'cursor-crosshair' : ''}`} />
+      <div className={`relative ${isFullscreen ? 'flex-1' : ''}`}>
+        <div
+          ref={mapElRef}
+          className={`w-full z-0 ${isFullscreen ? 'h-full' : 'h-[460px]'} ${
+            pickingBuyerPin || measuring ? 'cursor-crosshair' : ''
+          }`}
+        />
 
         {selectedProperty && (
           <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-[370px] z-[500] rounded-3xl bg-white border border-surface-border shadow-2xl overflow-hidden">
@@ -433,7 +608,6 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
               )}
             </div>
 
-            {/* Thumbnail Strip when multiple photos exist */}
             {selectedPhotos.length > 1 && (
               <div className="flex gap-1.5 px-3 pt-2 overflow-x-auto bg-white">
                 {selectedPhotos.map((u, idx) => (
@@ -451,7 +625,6 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
               </div>
             )}
 
-            {/* Property Details & Actions */}
             <div className="p-4 space-y-2.5">
               <div>
                 <p className="text-lg font-black text-[#198A00]">
@@ -470,7 +643,7 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
                   </span>
                   {selectedDistKm !== null && (
                     <span className="rounded-full bg-blue-100 text-blue-800 px-2 py-0.5 text-[10px] font-bold">
-                      {selectedDistKm.toFixed(1)} km from your pin
+                      {formatDistanceLabel(selectedDistKm)} away
                     </span>
                   )}
                 </p>
@@ -517,6 +690,24 @@ export function RealEstateExplorerMap({ properties }: RealEstateExplorerMapProps
             </div>
           </div>
         )}
+      </div>
+
+      {/* Live Coordinates & Legend Status Bar */}
+      <div className="px-4 py-2 bg-white border-t border-surface-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-ebay-muted">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1 font-semibold text-ebay-ink">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#198A00]" /> For Rent
+          </span>
+          <span className="inline-flex items-center gap-1 font-semibold text-ebay-ink">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#EF7D00]" /> For Sale / Land
+          </span>
+          <span className="inline-flex items-center gap-1 font-semibold text-ebay-ink">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Your GIS Pin
+          </span>
+        </div>
+        <span className="font-mono text-[11px] text-ebay-ink">
+          Lat: {cursorCoords.lat.toFixed(5)} · Lng: {cursorCoords.lng.toFixed(5)} · Zoom: {cursorCoords.zoom}
+        </span>
       </div>
     </section>
   );
