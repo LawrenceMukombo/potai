@@ -207,6 +207,10 @@ propertiesRouter.get('/mine', authenticateRequired, async (req, res, next) => {
       has_wall_fence: boolean;
       status: string;
       image_urls: string[];
+      latitude: number | null;
+      longitude: number | null;
+      gps_verified: boolean;
+      gps_source: string | null;
       district_code: string;
       district_name: string;
     }>(
@@ -214,7 +218,8 @@ propertiesRouter.get('/mine', authenticateRequired, async (req, res, next) => {
               p.price_ngwee::text, p.price_period, p.deposit_ngwee::text, p.suburb_area,
               p.bedrooms, p.bathrooms, p.area_sqm::text, p.area_hectares::text,
               p.furnished, p.has_borehole, p.has_solar_backup, p.has_wall_fence,
-              p.status, p.image_urls, d.code AS district_code, d.name AS district_name
+              p.status, p.image_urls, p.latitude, p.longitude, p.gps_verified, p.gps_source,
+              d.code AS district_code, d.name AS district_name
        FROM properties p
        INNER JOIN districts d ON d.id = p.district_id
        WHERE p.status <> 'archived' AND ($1::boolean = TRUE OR p.owner_id = $2)
