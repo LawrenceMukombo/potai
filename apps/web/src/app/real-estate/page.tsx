@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, formatZmwClient } from '@/lib/api';
+import { RealEstateExplorerMap } from '@/components/RealEstateExplorerMap';
 import {
   formatPricePeriod,
   formatPropertyInquiryStatus,
@@ -56,6 +57,10 @@ interface PropertyItem {
   hasWallFence: boolean;
   status: string;
   imageUrls: string[];
+  latitude?: number | null;
+  longitude?: number | null;
+  gpsVerified?: boolean;
+  gpsSource?: string;
   districtCode: string;
   districtName: string;
   owner?: {
@@ -431,6 +436,11 @@ export default function RealEstatePage() {
       {/* BROWSE / FILTER VIEW */}
       {activeTab !== 'advertise' && activeTab !== 'mine' && (
         <div className="space-y-5">
+          {/* Interactive Buyer GIS Map & Multi-Photo Property Popup Explorer */}
+          {!loading && properties.length > 0 && (
+            <RealEstateExplorerMap properties={properties} />
+          )}
+
           {/* Filter Bar */}
           <div className="rounded-2xl border border-surface-border bg-ebay-panel/60 p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
