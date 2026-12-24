@@ -18,6 +18,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { apiFetch, formatZmwClient } from '@/lib/api';
+import { PropertyGpsEditor } from '@/components/PropertyGpsEditor';
 import {
   formatPricePeriod,
   formatPropertyStatus,
@@ -48,6 +49,10 @@ interface PropertyDetail {
   hasWallFence: boolean;
   status: string;
   imageUrls: string[];
+  latitude?: number | null;
+  longitude?: number | null;
+  gpsVerified?: boolean;
+  gpsSource?: string;
   districtCode: string;
   districtName: string;
   owner: {
@@ -63,6 +68,7 @@ export default function PropertyDetailPage() {
   const slug = params?.slug;
 
   const [property, setProperty] = useState<PropertyDetail | null>(null);
+  const [viewer, setViewer] = useState<{ id: string; roles: string[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activePhoto, setActivePhoto] = useState(0);
@@ -77,6 +83,12 @@ export default function PropertyDetailPage() {
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ id: string; roles: string[] }>('/auth/me')
+      .then((res) => setViewer(res.data))
+      .catch(() => setViewer(null));
+  }, []);
 
   useEffect(() => {
     if (!slug) return;
@@ -280,6 +292,37 @@ export default function PropertyDetailPage() {
               <p className="text-sm text-ebay-ink leading-relaxed whitespace-pre-line">{property.description}</p>
             </div>
           </div>
+
+          {/* Interactive Property GPS Location & Seller/Admin Multi-Option Coordinate Editor */}
+          <PropertyGpsEditor
+            propertyId={property.id}
+            title={property.title}
+            suburbArea={property.suburbArea}
+            initialLat={property.latitude ?? null}
+            initialLng={property.longitude ?? null}
+            gpsVerified={Boolean(property.gpsVerified)}
+            gpsSource={property.gpsSource}
+            canEdit={Boolean(
+              viewer &&
+                (viewer.id === property.owner.id ||
+                  viewer.roles.includes('superadmin') ||
+                  viewer.roles.includes('config_admin') ||
+                  viewer.roles.includes('moderator'))
+            )}
+            onUpdated={(next) =>
+              setProperty((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      latitude: next.latitude,
+                      longitude: next.longitude,
+                      gpsVerified: next.gpsVerified,
+                      gpsSource: next.gpsSource,
+                    }
+                  : prev
+              )
+            }
+          />
         </div>
 
         {/* Right Column: Price, Owner Card, Buy/Rent/Viewing Action Form */}

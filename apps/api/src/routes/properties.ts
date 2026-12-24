@@ -97,6 +97,10 @@ propertiesRouter.get('/', async (req, res, next) => {
       has_wall_fence: boolean;
       status: string;
       image_urls: string[];
+      latitude: number | null;
+      longitude: number | null;
+      gps_verified: boolean;
+      gps_source: string | null;
       created_at: Date;
       district_code: string;
       district_name: string;
@@ -108,7 +112,7 @@ propertiesRouter.get('/', async (req, res, next) => {
               p.price_ngwee::text, p.price_period, p.deposit_ngwee::text, p.suburb_area,
               p.bedrooms, p.bathrooms, p.area_sqm::text, p.area_hectares::text,
               p.furnished, p.has_borehole, p.has_solar_backup, p.has_wall_fence,
-              p.status, p.image_urls, p.created_at,
+              p.status, p.image_urls, p.latitude, p.longitude, p.gps_verified, p.gps_source, p.created_at,
               d.code AS district_code, d.name AS district_name,
               u.id AS owner_id,
               COALESCE(up.display_name, 'Verified Property Owner') AS owner_display_name,
@@ -323,6 +327,10 @@ propertiesRouter.get('/:idOrSlug', async (req, res, next) => {
       has_wall_fence: boolean;
       status: string;
       image_urls: string[];
+      latitude: number | null;
+      longitude: number | null;
+      gps_verified: boolean;
+      gps_source: string | null;
       created_at: Date;
       district_code: string;
       district_name: string;
@@ -334,7 +342,7 @@ propertiesRouter.get('/:idOrSlug', async (req, res, next) => {
               p.price_ngwee::text, p.price_period, p.deposit_ngwee::text, p.suburb_area,
               p.bedrooms, p.bathrooms, p.area_sqm::text, p.area_hectares::text,
               p.furnished, p.has_borehole, p.has_solar_backup, p.has_wall_fence,
-              p.status, p.image_urls, p.created_at,
+              p.status, p.image_urls, p.latitude, p.longitude, p.gps_verified, p.gps_source, p.created_at,
               d.code AS district_code, d.name AS district_name,
               u.id AS owner_id,
               COALESCE(up.display_name, 'Verified Property Owner') AS owner_display_name,
@@ -376,6 +384,10 @@ propertiesRouter.get('/:idOrSlug', async (req, res, next) => {
         hasWallFence: r.has_wall_fence,
         status: r.status,
         imageUrls: Array.isArray(r.image_urls) ? r.image_urls : [],
+        latitude: r.latitude,
+        longitude: r.longitude,
+        gpsVerified: Boolean(r.gps_verified),
+        gpsSource: r.gps_source ?? 'suburb_researched',
         districtCode: r.district_code,
         districtName: r.district_name,
         owner: {
@@ -384,6 +396,100 @@ propertiesRouter.get('/:idOrSlug', async (req, res, next) => {
           verified: r.owner_verified,
         },
         createdAt: r.created_at,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+propertiesRouter.patch('/:id/location', authenticateRequired, async (req, res, next) => {
+  try {
+    const id = String(req.params.id ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      throw new AppError(400, 'INVALID_PROPERTY_ID', 'Invalid property ID.');
+    }
+
+    const lat = Number(req.body?.latitude);
+    const lng = Number(req.body?.longitude);
+    const gpsSourceRaw = typeof req.body?.gpsSource === 'string' ? req.body.gpsSource.trim() : 'map_pin';
+    const allowedSources = new Set(['map_pin', 'device_gps', 'google_maps_link', 'suburb_preset', 'manual_entry', 'admin_verified']);
+    const gpsSource = allowedSources.has(gpsSourceRaw) ? gpsSourceRaw : 'map_pin';
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new AppError(400, 'INVALID_COORDINATES', 'Valid decimal latitude and longitude are required.');
+    }
+    // Validate within Zambia geographic bounds (Lat: -18.2 to -8.1, Lng: 21.8 to 33.9)
+    if (lat < -18.2 || lat > -8.1 || lng < 21.8 || lng > 33.9) {
+      throw new AppError(
+        400,
+        'COORDINATES_OUT_OF_ZAMBIA',
+        'Coordinates must fall within Zambia (Latitude between -18.2 and -8.1, Longitude between 21.8 and 33.9).'
+      );
+    }
+
+    const actor = req.authUser!;
+    const isAdmin =
+      hasPermission(actor.roles as never, 'config:manage') ||
+      actor.roles.includes('superadmin') ||
+      actor.roles.includes('moderator');
+
+    const updated = await withTransaction(async (client) => {
+      const existing = await client.query<{ id: string; owner_id: string; slug: string; title: string }>(
+        `SELECT id, owner_id, slug, title FROM properties WHERE id = $1 LIMIT 1`,
+        [id]
+      );
+      const prop = existing.rows[0];
+      if (!prop) throw new AppError(404, 'PROPERTY_NOT_FOUND', 'Property not found.');
+      if (prop.owner_id !== actor.id && !isAdmin) {
+        throw new AppError(403, 'FORBIDDEN', 'Only the property owner or an administrator can update GPS coordinates.');
+      }
+
+      const upd = await client.query<{
+        id: string;
+        slug: string;
+        latitude: number;
+        longitude: number;
+        gps_verified: boolean;
+        gps_source: string;
+      }>(
+        `UPDATE properties
+         SET latitude = $2,
+             longitude = $3,
+             location = ST_SetSRID(ST_MakePoint($3, $2), 4326),
+             gps_verified = TRUE,
+             gps_source = $4,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, slug, latitude, longitude, gps_verified, gps_source`,
+        [id, Number(lat.toFixed(6)), Number(lng.toFixed(6)), isAdmin ? 'admin_verified' : gpsSource]
+      );
+
+      await client.query(
+        `INSERT INTO audit_events (actor_user_id, actor_role, action, resource_type, resource_id, correlation_id, metadata_json)
+         VALUES ($1, $2, 'property.gps_updated', 'property', $3::text, $4, $5::jsonb)`,
+        [
+          actor.id,
+          actor.roles[0] ?? 'verified_seller',
+          id,
+          req.correlationId,
+          JSON.stringify({ slug: prop.slug, latitude: lat, longitude: lng, gpsSource }),
+        ]
+      );
+
+      return upd.rows[0]!;
+    });
+
+    res.json({
+      success: true,
+      message: 'Property GPS coordinates updated and verified on the GIS map.',
+      data: {
+        id: updated.id,
+        slug: updated.slug,
+        latitude: updated.latitude,
+        longitude: updated.longitude,
+        gpsVerified: updated.gps_verified,
+        gpsSource: updated.gps_source,
       },
     });
   } catch (err) {

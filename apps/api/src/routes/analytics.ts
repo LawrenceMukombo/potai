@@ -5,22 +5,22 @@ export const analyticsRouter = Router();
 
 // Verified Solwezi, Manyama & Kalumbila suburb GPS coordinates (WGS84 / EPSG:4326)
 const SUBURB_COORDS: Array<{ match: RegExp; lat: number; lng: number; tier: string }> = [
-  { match: /mukuba/i, lat: -12.1635, lng: 26.3975, tier: 'High-Cost' },
-  { match: /kabitaka/i, lat: -12.1765, lng: 26.3655, tier: 'High-Cost' },
-  { match: /mbonge/i, lat: -12.1545, lng: 26.4045, tier: 'High-Cost' },
-  { match: /mushitala/i, lat: -12.1895, lng: 26.3825, tier: 'High-Cost' },
-  { match: /kimbale/i, lat: -12.159, lng: 26.386, tier: 'High-Cost' },
+  { match: /mukuba/i, lat: -12.1385, lng: 26.3925, tier: 'High-Cost' },
+  { match: /kabitaka/i, lat: -12.166, lng: 26.442, tier: 'High-Cost' },
+  { match: /mbonge/i, lat: -12.1265, lng: 26.428, tier: 'High-Cost' },
+  { match: /mushitala/i, lat: -12.1543, lng: 26.4232, tier: 'High-Cost' },
+  { match: /kimbale/i, lat: -12.1642, lng: 26.3845, tier: 'High-Cost' },
   { match: /town|cbd/i, lat: -12.1688, lng: 26.3894, tier: 'High-Cost' },
-  { match: /saviye/i, lat: -12.1795, lng: 26.4065, tier: 'Medium-Cost' },
-  { match: /kandundu/i, lat: -12.184, lng: 26.3955, tier: 'Medium-Cost' },
-  { match: /magrade/i, lat: -12.174, lng: 26.412, tier: 'Medium-Cost' },
-  { match: /weighbridge/i, lat: -12.1965, lng: 26.4185, tier: 'Medium-Cost' },
-  { match: /college/i, lat: -12.1645, lng: 26.3745, tier: 'Medium-Cost' },
-  { match: /urban/i, lat: -12.1715, lng: 26.384, tier: 'Medium-Cost' },
-  { match: /kyawama/i, lat: -12.1945, lng: 26.3735, tier: 'Suburb' },
-  { match: /messengers/i, lat: -12.1775, lng: 26.3915, tier: 'Suburb' },
-  { match: /manyama/i, lat: -12.2265, lng: 25.9985, tier: 'Medium-Cost' },
-  { match: /kalumbila/i, lat: -12.248, lng: 25.352, tier: 'High-Cost' },
+  { match: /saviye/i, lat: -12.1805, lng: 26.406, tier: 'Medium-Cost' },
+  { match: /kandundu/i, lat: -12.1502, lng: 26.3904, tier: 'Medium-Cost' },
+  { match: /magrade/i, lat: -12.1732, lng: 26.4007, tier: 'Medium-Cost' },
+  { match: /weighbridge/i, lat: -12.1875, lng: 26.422, tier: 'Medium-Cost' },
+  { match: /college/i, lat: -12.1824, lng: 26.4004, tier: 'Medium-Cost' },
+  { match: /urban/i, lat: -12.1705, lng: 26.386, tier: 'Medium-Cost' },
+  { match: /kyawama/i, lat: -12.1764, lng: 26.3836, tier: 'Suburb' },
+  { match: /messengers/i, lat: -12.1628, lng: 26.3915, tier: 'Suburb' },
+  { match: /manyama/i, lat: -12.3118, lng: 25.8546, tier: 'Medium-Cost' },
+  { match: /kalumbila/i, lat: -12.2737, lng: 25.3805, tier: 'High-Cost' },
 ];
 
 function resolveSuburbCoord(suburb: string, fallbackLat: number, fallbackLng: number, index: number) {
@@ -322,6 +322,9 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
         price_period: string;
         bedrooms: number | null;
         image_urls: string[] | null;
+        latitude: number | null;
+        longitude: number | null;
+        gps_verified: boolean;
         district_code: string;
         district_name: string;
         d_lat: number | null;
@@ -329,6 +332,7 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
       }>(`
         SELECT p.id, p.slug, p.title, p.suburb_area, p.transaction_type, p.property_type,
                p.price_ngwee::text, p.price_period, p.bedrooms, p.image_urls,
+               p.latitude, p.longitude, p.gps_verified,
                d.code AS district_code, d.name AS district_name,
                ST_Y(d.centroid) AS d_lat, ST_X(d.centroid) AS d_lng
         FROM properties p
@@ -410,16 +414,18 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
     }
 
     propsRes.rows.forEach((p, idx) => {
-      const coord = resolveSuburbCoord(
+      const fallback = resolveSuburbCoord(
         p.suburb_area || p.district_name,
         p.d_lat ?? -12.1688,
         p.d_lng ?? 26.3894,
         idx
       );
+      const lat = typeof p.latitude === 'number' && Number.isFinite(p.latitude) ? p.latitude : fallback.lat;
+      const lng = typeof p.longitude === 'number' && Number.isFinite(p.longitude) ? p.longitude : fallback.lng;
       const priceZmw = Math.round(Number(p.price_ngwee) / 100);
       features.push({
         type: 'Feature',
-        geometry: { type: 'Point', coordinates: [coord.lng, coord.lat] },
+        geometry: { type: 'Point', coordinates: [lng, lat] },
         properties: {
           layer: p.transaction_type === 'for_rent' ? 'property_rent' : 'property_sale',
           id: p.id,
@@ -433,7 +439,8 @@ analyticsRouter.get('/gis/geojson', async (_req, res, next) => {
               : `K${priceZmw.toLocaleString('en-ZM')}`,
           propertyType: p.property_type,
           bedrooms: p.bedrooms,
-          tier: coord.tier,
+          tier: fallback.tier,
+          gpsVerified: Boolean(p.gps_verified),
           districtCode: p.district_code,
           imageUrl: Array.isArray(p.image_urls) ? (p.image_urls[0] ?? null) : null,
           href: `/real-estate/${p.slug}`,

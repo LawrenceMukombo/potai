@@ -48,10 +48,10 @@ const LAYER_META: Record<
 };
 
 const QUICK_VIEWS: Array<{ label: string; center: [number, number]; zoom: number }> = [
-  { label: 'Solwezi Suburbs', center: [-12.173, 26.392], zoom: 13 },
-  { label: 'Manyama', center: [-12.2265, 25.9985], zoom: 13 },
-  { label: 'Kalumbila', center: [-12.248, 25.352], zoom: 13 },
-  { label: 'All NW Province', center: [-12.2, 25.95], zoom: 9 },
+  { label: 'Solwezi Suburbs', center: [-12.166, 26.402], zoom: 13 },
+  { label: 'Manyama', center: [-12.3118, 25.8546], zoom: 14 },
+  { label: 'Kalumbila', center: [-12.2737, 25.3805], zoom: 13 },
+  { label: 'All NW Province', center: [-12.23, 25.92], zoom: 9 },
 ];
 
 function getTileConfig(basemap: BasemapId): { url: string; attribution: string } {
