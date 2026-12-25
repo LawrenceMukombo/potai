@@ -780,3 +780,129 @@ test('AI Recommendations, AI Search, AI Chatbot, and Saved Search Alerts', async
   });
   assert.equal(delSaved.status, 200);
 });
+
+test('Multi-Seller Split Checkout: one payment atomically splits into independent per-seller orders & escrow', async () => {
+  const adminLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'admin@zambid.local', password: 'ZamBidAdmin2026!' }),
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = ((await adminLogin.json()) as { data: { accessToken: string } }).data.accessToken;
+
+  const sellerLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'seller@synthetic.zambid.local', password: 'ZamBidDev2026!' }),
+  });
+  assert.equal(sellerLogin.status, 200);
+  const sellerToken = ((await sellerLogin.json()) as { data: { accessToken: string } }).data.accessToken;
+
+  // Create two listings owned by two different sellers (Seller A = seller, Seller B = admin)
+  const listingARes = await fetch(`${baseUrl}/listings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sellerToken}` },
+    body: JSON.stringify({
+      title: 'Split Checkout Test Item — Seller A',
+      description: 'Test item owned by Seller A for multi-seller split escrow verification.',
+      categorySlug: 'electronics',
+      districtCode: 'SOLWEZI',
+      listingType: 'fixed_price',
+      condition: 'new',
+      priceNgwee: 100_000,
+      quantityAvailable: 3,
+      inspectionEligible: true,
+    }),
+  });
+  assert.equal(listingARes.status, 201);
+  const listingAId = ((await listingARes.json()) as { data: { id: string } }).data.id;
+
+  const listingBRes = await fetch(`${baseUrl}/listings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      title: 'Split Checkout Test Item — Seller B',
+      description: 'Test item owned by Seller B for multi-seller split escrow verification.',
+      categorySlug: 'hardware-tools',
+      districtCode: 'SOLWEZI',
+      listingType: 'fixed_price',
+      condition: 'new',
+      priceNgwee: 200_000,
+      quantityAvailable: 3,
+      inspectionEligible: true,
+    }),
+  });
+  assert.equal(listingBRes.status, 201);
+  const listingBId = ((await listingBRes.json()) as { data: { id: string } }).data.id;
+
+  // Activate both listings
+  await fetch(`${baseUrl}/listings/${listingAId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ status: 'active' }),
+  });
+  await fetch(`${baseUrl}/listings/${listingBId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ status: 'active' }),
+  });
+
+  // Verify cart-sellers resolves both distinct sellers
+  const cartSellersRes = await fetch(`${baseUrl}/orders/cart-sellers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ listingIds: [listingAId, listingBId] }),
+  });
+  assert.equal(cartSellersRes.status, 200);
+  const sellersMap = ((await cartSellersRes.json()) as {
+    data: { sellersByListingId: Record<string, { sellerId: string; sellerName: string }> };
+  }).data.sellersByListingId;
+  assert.notEqual(sellersMap[listingAId]?.sellerId, sellersMap[listingBId]?.sellerId);
+
+  // Place ONE checkout request with items from both sellers
+  const orderRes = await fetch(`${baseUrl}/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      items: [
+        { listingId: listingAId, quantity: 1 },
+        { listingId: listingBId, quantity: 1 },
+      ],
+      fulfilmentMethod: 'pickup_inspection',
+      deliveryDistrictCode: 'SOLWEZI',
+      paymentMethod: 'mtn_momo',
+      payerPhone: '+260963328807',
+    }),
+  });
+  assert.equal(orderRes.status, 201);
+  const orderBody = ((await orderRes.json()) as {
+    data: {
+      checkoutGroupId: string;
+      checkoutGroupRef: string;
+      sellerCount: number;
+      grandTotalNgwee: number;
+      orders: Array<{ id: string; orderNumber: string; sellerId: string; totalNgwee: number; handoverCode: string }>;
+    };
+  }).data;
+
+  assert.equal(orderBody.sellerCount, 2);
+  assert.equal(orderBody.orders.length, 2);
+  assert.ok(orderBody.checkoutGroupRef.startsWith('CHK-'));
+  assert.notEqual(orderBody.orders[0]!.sellerId, orderBody.orders[1]!.sellerId);
+  assert.notEqual(orderBody.orders[0]!.orderNumber, orderBody.orders[1]!.orderNumber);
+  assert.equal(
+    orderBody.orders[0]!.totalNgwee + orderBody.orders[1]!.totalNgwee,
+    orderBody.grandTotalNgwee
+  );
+  assert.equal(orderBody.grandTotalNgwee, 300_000);
+
+  // Clean up temporary test listings
+  await fetch(`${baseUrl}/listings/${listingAId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  await fetch(`${baseUrl}/listings/${listingBId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+});

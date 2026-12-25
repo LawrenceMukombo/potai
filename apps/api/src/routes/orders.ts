@@ -36,6 +36,65 @@ function generateHandoverCode(): string {
   return `ZB-${crypto.randomInt(1000, 9999)}`;
 }
 
+function generateCheckoutGroupRef(): string {
+  const year = new Date().getUTCFullYear();
+  const suffix = String(crypto.randomInt(10000, 99999));
+  return `CHK-${year}-${suffix}`;
+}
+
+/**
+ * POST /api/v1/orders/cart-sellers
+ * Resolves verified seller info for listing IDs in a buyer's cart so checkout can group
+ * items by seller and allow the buyer to choose which seller(s) to pay now.
+ */
+ordersRouter.post('/cart-sellers', async (req, res, next) => {
+  try {
+    const rawIds = Array.isArray(req.body?.listingIds) ? req.body.listingIds : [];
+    const listingIds = rawIds
+      .filter((id: unknown): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id))
+      .slice(0, 50);
+
+    if (listingIds.length === 0) {
+      res.json({ success: true, message: 'No listings provided.', data: { sellersByListingId: {} } });
+      return;
+    }
+
+    const rows = await query<{
+      listing_id: string;
+      seller_id: string;
+      seller_name: string;
+      seller_verified: boolean;
+    }>(
+      `SELECT l.id AS listing_id,
+              l.seller_id,
+              COALESCE(sp.display_name, 'Verified Seller') AS seller_name,
+              (su.verification_status = 'verified_active') AS seller_verified
+       FROM listings l
+       INNER JOIN users su ON su.id = l.seller_id
+       LEFT JOIN user_profiles sp ON sp.user_id = su.id
+       WHERE l.id = ANY($1::uuid[])`,
+      [listingIds]
+    );
+
+    const sellersByListingId: Record<string, { sellerId: string; sellerName: string; sellerVerified: boolean }> = {};
+    for (const r of rows.rows) {
+      sellersByListingId[r.listing_id] = {
+        sellerId: r.seller_id,
+        sellerName: r.seller_name,
+        sellerVerified: r.seller_verified,
+      };
+    }
+
+    res.json({
+      success: true,
+      message: 'Cart seller metadata resolved.',
+      data: { sellersByListingId },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /**
  * GET /api/v1/orders/purchases
  * eBay-style Purchase History: returns all current and past purchases for the signed-in user,
@@ -252,7 +311,9 @@ ordersRouter.get('/purchases', authenticateRequired, async (req, res, next) => {
 
 /**
  * POST /api/v1/orders
- * Creates an order snapshot from Cart or Buy-It-Now (verified buyers only).
+ * Creates one or more split sub-orders from Cart or Buy-It-Now (verified buyers only).
+ * Multi-seller carts are atomically grouped by seller under one shared checkout_group_id / checkout_group_ref
+ * so the buyer makes ONE payment while each seller receives an independent order, handover code, and BoZ escrow allocation.
  */
 ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async (req, res, next) => {
   try {
@@ -264,6 +325,7 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
       const listingsRes = await client.query<{
         id: string;
         seller_id: string;
+        seller_name: string;
         district_id: string;
         pickup_point_id: string | null;
         slug: string;
@@ -274,31 +336,40 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
         status: string;
         primary_image_url: string | null;
       }>(
-        `SELECT l.id, l.seller_id, l.district_id, l.pickup_point_id, l.slug, l.title, l.condition,
+        `SELECT l.id, l.seller_id,
+                COALESCE(sp.display_name, 'Verified Seller') AS seller_name,
+                l.district_id, l.pickup_point_id, l.slug, l.title, l.condition,
                 l.price_ngwee::text, l.quantity_available, l.status,
                 (SELECT m.url FROM listing_media m WHERE m.listing_id = l.id ORDER BY m.sort_order ASC LIMIT 1) AS primary_image_url
          FROM listings l
+         INNER JOIN users su ON su.id = l.seller_id
+         LEFT JOIN user_profiles sp ON sp.user_id = su.id
          WHERE l.id = ANY($1::uuid[])
-         FOR UPDATE`,
+         FOR UPDATE OF l`,
         [listingIds]
       );
 
       const byId = new Map(listingsRes.rows.map((l) => [l.id, l]));
-      let itemSubtotalNgwee = 0;
-      let primarySellerId = '';
-      let districtId: string | null = null;
-      let pickupPointId: string | null = null;
 
-      const resolvedLines: Array<{
-        listingId: string;
-        slug: string;
-        title: string;
-        imageUrl: string | null;
-        condition: string;
-        unitPriceNgwee: number;
-        quantity: number;
-        lineTotalNgwee: number;
-      }> = [];
+      interface SellerGroup {
+        sellerId: string;
+        sellerName: string;
+        districtId: string;
+        pickupPointId: string | null;
+        itemSubtotalNgwee: number;
+        lines: Array<{
+          listingId: string;
+          slug: string;
+          title: string;
+          imageUrl: string | null;
+          condition: string;
+          unitPriceNgwee: number;
+          quantity: number;
+          lineTotalNgwee: number;
+        }>;
+      }
+
+      const sellerGroups = new Map<string, SellerGroup>();
 
       for (const reqItem of input.items) {
         const listing = byId.get(reqItem.listingId);
@@ -311,14 +382,22 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
 
         const unitPriceNgwee = Number(listing.price_ngwee);
         const lineTotalNgwee = unitPriceNgwee * reqItem.quantity;
-        itemSubtotalNgwee += lineTotalNgwee;
-        if (!primarySellerId) {
-          primarySellerId = listing.seller_id;
-          districtId = listing.district_id;
-          pickupPointId = listing.pickup_point_id;
+
+        let group = sellerGroups.get(listing.seller_id);
+        if (!group) {
+          group = {
+            sellerId: listing.seller_id,
+            sellerName: listing.seller_name,
+            districtId: listing.district_id,
+            pickupPointId: listing.pickup_point_id,
+            itemSubtotalNgwee: 0,
+            lines: [],
+          };
+          sellerGroups.set(listing.seller_id, group);
         }
 
-        resolvedLines.push({
+        group.itemSubtotalNgwee += lineTotalNgwee;
+        group.lines.push({
           listingId: listing.id,
           slug: listing.slug,
           title: listing.title,
@@ -344,155 +423,223 @@ ordersRouter.post('/', authenticateRequired, requireVerifiedTrader('buy'), async
         MANYAMA: 6_500,
         KALUMBILA: 8_500,
       };
-      const deliveryFeeNgwee =
+      const perSellerDeliveryNgwee =
         input.fulfilmentMethod === 'local_courier'
           ? (districtDeliveryMap[input.deliveryDistrictCode ?? 'SOLWEZI'] ?? 5_000)
           : 0;
-      const fees = calculateOrderFeeAllocation(itemSubtotalNgwee, deliveryFeeNgwee);
-      const orderNumber = generateOrderNumber();
-      const handoverCode = generateHandoverCode();
+
+      const checkoutGroupId = crypto.randomUUID();
+      const checkoutGroupRef = generateCheckoutGroupRef();
       const isPrepaid = isPrepaidRail(input.paymentMethod);
       const paymentStatus = isPrepaid ? 'protected_held' : 'pending_direct_settlement';
       const railLabel = getRailDisplayLabel(input.paymentMethod);
-      const trackingNote = isPrepaid
-        ? `${config.protectedPaymentLive ? 'BoZ Live Escrow Paid' : 'Sandbox Checkout Paid'} (${railLabel}). ${
-            input.fulfilmentMethod === 'pickup_inspection'
-              ? 'Funds protected in escrow until supervised inspection handover.'
-              : 'Funds protected in escrow until local courier delivery is confirmed.'
-          }`
-        : input.fulfilmentMethod === 'pickup_inspection'
-          ? 'Order confirmed. Pay at Zachi Computer Centre during supervised inspection.'
-          : 'Order confirmed. Pay on local courier delivery.';
+      const maskedPayer = input.payerPhone ? maskPhoneForDisplay(input.payerPhone) : null;
 
-      const orderRes = await client.query<{ id: string; order_number: string }>(
-        `INSERT INTO orders (
-           order_number, buyer_id, seller_id, district_id, pickup_point_id,
-           fulfilment_method, status, payment_status,
-           item_subtotal_ngwee, delivery_fee_ngwee, platform_commission_ngwee,
-           seller_proceeds_ngwee, total_ngwee, handover_code, tracking_note, buyer_note
-         ) VALUES ($1,$2,$3,$4,$5,$6,'awaiting_handover',$7,$8,$9,$10,$11,$12,$13,$14,$15)
-         RETURNING id, order_number`,
-        [
-          orderNumber,
-          buyerId,
-          primarySellerId,
-          districtId,
-          pickupPointId,
-          input.fulfilmentMethod,
-          paymentStatus,
-          fees.itemSubtotalNgwee,
-          fees.deliveryFeeNgwee,
-          fees.platformCommissionNgwee,
-          fees.sellerProceedsNgwee,
-          fees.buyerTotalNgwee,
-          handoverCode,
-          trackingNote,
-          input.buyerNote ?? null,
-        ]
-      );
-      const order = orderRes.rows[0]!;
+      const createdOrders: Array<{
+        id: string;
+        orderNumber: string;
+        sellerId: string;
+        sellerName: string;
+        itemCount: number;
+        subtotalNgwee: number;
+        deliveryFeeNgwee: number;
+        platformCommissionNgwee: number;
+        sellerProceedsNgwee: number;
+        totalNgwee: number;
+        handoverCode: string;
+        paymentStatus: string;
+        paymentReference: string | null;
+      }> = [];
 
-      // Record live BoZ protected escrow transaction + balanced double-entry ledger journal
-      let paymentReference: string | null = null;
-      if (isPrepaid) {
-        const maskedPayer = input.payerPhone ? maskPhoneForDisplay(input.payerPhone) : null;
-        const payResult = await recordProtectedEscrowPayment(client, {
-          orderId: order.id,
-          orderNumber: order.order_number,
-          buyerId,
-          sellerId: primarySellerId,
-          paymentRail: input.paymentMethod,
-          payerPhone: input.payerPhone ?? null,
-          payerPhoneMasked: maskedPayer,
-          amountNgwee: fees.buyerTotalNgwee,
-          platformFeeNgwee: fees.platformCommissionNgwee,
-          sellerNetNgwee: fees.sellerProceedsNgwee,
-          deliveryFeeNgwee: fees.deliveryFeeNgwee,
-        });
-        paymentReference = payResult.providerReference;
-      }
+      let grandTotalNgwee = 0;
 
-      for (const line of resolvedLines) {
-        await client.query(
-          `INSERT INTO order_items (
-             order_id, listing_id, listing_slug, title_snapshot, image_url_snapshot,
-             condition_snapshot, unit_price_ngwee, quantity, line_total_ngwee
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      for (const group of sellerGroups.values()) {
+        const fees = calculateOrderFeeAllocation(group.itemSubtotalNgwee, perSellerDeliveryNgwee);
+        const orderNumber = generateOrderNumber();
+        const handoverCode = generateHandoverCode();
+        const trackingNote = isPrepaid
+          ? `${config.protectedPaymentLive ? 'BoZ Live Escrow Paid' : 'Sandbox Checkout Paid'} (${railLabel}${
+              sellerGroups.size > 1 ? ` · Split Checkout ${checkoutGroupRef}` : ''
+            }). ${
+              input.fulfilmentMethod === 'pickup_inspection'
+                ? 'Funds protected in escrow until supervised inspection handover.'
+                : 'Funds protected in escrow until local courier delivery is confirmed.'
+            }`
+          : input.fulfilmentMethod === 'pickup_inspection'
+            ? 'Order confirmed. Pay at Zachi Computer Centre during supervised inspection.'
+            : 'Order confirmed. Pay on local courier delivery.';
+
+        const orderRes = await client.query<{ id: string; order_number: string }>(
+          `INSERT INTO orders (
+             order_number, buyer_id, seller_id, district_id, pickup_point_id,
+             fulfilment_method, status, payment_status,
+             item_subtotal_ngwee, delivery_fee_ngwee, platform_commission_ngwee,
+             seller_proceeds_ngwee, total_ngwee, handover_code, tracking_note, buyer_note,
+             checkout_group_id, checkout_group_ref
+           ) VALUES ($1,$2,$3,$4,$5,$6,'awaiting_handover',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+           RETURNING id, order_number`,
           [
-            order.id,
-            line.listingId,
-            line.slug,
-            line.title,
-            line.imageUrl,
-            line.condition,
-            line.unitPriceNgwee,
-            line.quantity,
-            line.lineTotalNgwee,
+            orderNumber,
+            buyerId,
+            group.sellerId,
+            group.districtId,
+            group.pickupPointId,
+            input.fulfilmentMethod,
+            paymentStatus,
+            fees.itemSubtotalNgwee,
+            fees.deliveryFeeNgwee,
+            fees.platformCommissionNgwee,
+            fees.sellerProceedsNgwee,
+            fees.buyerTotalNgwee,
+            handoverCode,
+            trackingNote,
+            input.buyerNote ?? null,
+            checkoutGroupId,
+            checkoutGroupRef,
           ]
         );
+        const order = orderRes.rows[0]!;
+
+        let paymentReference: string | null = null;
+        if (isPrepaid) {
+          const payResult = await recordProtectedEscrowPayment(client, {
+            orderId: order.id,
+            orderNumber: order.order_number,
+            buyerId,
+            sellerId: group.sellerId,
+            paymentRail: input.paymentMethod,
+            payerPhone: input.payerPhone ?? null,
+            payerPhoneMasked: maskedPayer,
+            amountNgwee: fees.buyerTotalNgwee,
+            platformFeeNgwee: fees.platformCommissionNgwee,
+            sellerNetNgwee: fees.sellerProceedsNgwee,
+            deliveryFeeNgwee: fees.deliveryFeeNgwee,
+            checkoutGroupId,
+            checkoutGroupRef,
+          });
+          paymentReference = payResult.providerReference;
+        }
+
+        for (const line of group.lines) {
+          await client.query(
+            `INSERT INTO order_items (
+               order_id, listing_id, listing_slug, title_snapshot, image_url_snapshot,
+               condition_snapshot, unit_price_ngwee, quantity, line_total_ngwee
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [
+              order.id,
+              line.listingId,
+              line.slug,
+              line.title,
+              line.imageUrl,
+              line.condition,
+              line.unitPriceNgwee,
+              line.quantity,
+              line.lineTotalNgwee,
+            ]
+          );
+        }
+
+        await client.query(
+          `INSERT INTO audit_events (actor_user_id, actor_role, action, resource_type, resource_id, correlation_id, metadata_json)
+           VALUES ($1, $2, 'order.placed', 'order', $3::text, $4, $5::jsonb)`,
+          [
+            buyerId,
+            req.authUser!.roles[0] ?? 'verified_buyer',
+            order.id,
+            req.correlationId,
+            JSON.stringify({
+              orderNumber: order.order_number,
+              sellerId: group.sellerId,
+              checkoutGroupRef,
+              sellerCount: sellerGroups.size,
+              totalNgwee: fees.buyerTotalNgwee,
+            }),
+          ]
+        );
+
+        await client.query(
+          `INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id, payload_json, idempotency_key)
+           VALUES ('order.placed', 'order', $1::text, $2::jsonb, $3)
+           ON CONFLICT (idempotency_key) DO NOTHING`,
+          [
+            order.id,
+            JSON.stringify({ orderId: order.id, orderNumber: order.order_number, buyerId, sellerId: group.sellerId, checkoutGroupRef }),
+            `order.placed:${order.id}`,
+          ]
+        );
+
+        if (group.sellerId && group.sellerId !== buyerId) {
+          await createNotification(
+            {
+              userId: group.sellerId,
+              category: 'order',
+              title: `New Sale: ${order.order_number}`,
+              body: `A verified buyer placed an order worth K${(fees.buyerTotalNgwee / 100).toLocaleString('en-ZM')} (your net payout K${(fees.sellerProceedsNgwee / 100).toLocaleString('en-ZM')}).`,
+              linkHref: '/seller/listings',
+            },
+            client
+          );
+        }
+
+        grandTotalNgwee += fees.buyerTotalNgwee;
+        createdOrders.push({
+          id: order.id,
+          orderNumber: order.order_number,
+          sellerId: group.sellerId,
+          sellerName: group.sellerName,
+          itemCount: group.lines.reduce((s, l) => s + l.quantity, 0),
+          subtotalNgwee: fees.itemSubtotalNgwee,
+          deliveryFeeNgwee: fees.deliveryFeeNgwee,
+          platformCommissionNgwee: fees.platformCommissionNgwee,
+          sellerProceedsNgwee: fees.sellerProceedsNgwee,
+          totalNgwee: fees.buyerTotalNgwee,
+          handoverCode,
+          paymentStatus,
+          paymentReference,
+        });
       }
 
-      await client.query(
-        `INSERT INTO audit_events (actor_user_id, actor_role, action, resource_type, resource_id, correlation_id, metadata_json)
-         VALUES ($1, $2, 'order.placed', 'order', $3::text, $4, $5::jsonb)`,
-        [
-          buyerId,
-          req.authUser!.roles[0] ?? 'verified_buyer',
-          order.id,
-          req.correlationId,
-          JSON.stringify({ orderNumber: order.order_number, totalNgwee: fees.buyerTotalNgwee }),
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id, payload_json, idempotency_key)
-         VALUES ('order.placed', 'order', $1::text, $2::jsonb, $3)
-         ON CONFLICT (idempotency_key) DO NOTHING`,
-        [
-          order.id,
-          JSON.stringify({ orderId: order.id, orderNumber: order.order_number, buyerId }),
-          `order.placed:${order.id}`,
-        ]
-      );
-
+      const first = createdOrders[0]!;
       await createNotification(
         {
           userId: buyerId,
           category: 'order',
-          title: `Order ${order.order_number} Confirmed`,
-          body: `Total K${(fees.buyerTotalNgwee / 100).toLocaleString('en-ZM')}. Handover code: ${handoverCode}.`,
+          title:
+            createdOrders.length > 1
+              ? `Split Checkout Confirmed (${createdOrders.length} Sellers · ${checkoutGroupRef})`
+              : `Order ${first.orderNumber} Confirmed`,
+          body:
+            createdOrders.length > 1
+              ? `Total K${(grandTotalNgwee / 100).toLocaleString('en-ZM')} split across ${createdOrders.length} independent seller orders in Protected Escrow.`
+              : `Total K${(first.totalNgwee / 100).toLocaleString('en-ZM')}. Handover code: ${first.handoverCode}.`,
           linkHref: '/purchases',
         },
         client
       );
 
-      if (primarySellerId && primarySellerId !== buyerId) {
-        await createNotification(
-          {
-            userId: primarySellerId,
-            category: 'order',
-            title: `New Sale: ${order.order_number}`,
-            body: `A verified buyer placed an order worth K${(fees.buyerTotalNgwee / 100).toLocaleString('en-ZM')}.`,
-            linkHref: '/seller/listings',
-          },
-          client
-        );
-      }
-
       return {
-        id: order.id,
-        orderNumber: order.order_number,
-        totalNgwee: fees.buyerTotalNgwee,
-        handoverCode,
-        paymentStatus,
-        paymentReference,
-        bozProtectedLive: config.protectedPaymentLive,
+        id: first.id,
+        orderNumber: first.orderNumber,
+        totalNgwee: grandTotalNgwee,
+        grandTotalNgwee,
+        handoverCode: first.handoverCode,
+        paymentStatus: first.paymentStatus,
+        paymentReference: first.paymentReference,
+        checkoutGroupId,
+        checkoutGroupRef,
+        sellerCount: createdOrders.length,
+        orders: createdOrders,
+        bozProtectedLive: isPrepaid && config.protectedPaymentLive,
       };
     });
 
     res.status(201).json({
       success: true,
-      message: `Order ${created.orderNumber} placed successfully.`,
+      message:
+        created.sellerCount > 1
+          ? `Split checkout ${created.checkoutGroupRef} placed across ${created.sellerCount} sellers.`
+          : `Order ${created.orderNumber} placed successfully.`,
       correlationId: req.correlationId,
       data: created,
     });

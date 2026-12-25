@@ -170,6 +170,8 @@ export default function ListingDetailPage() {
       priceNgwee: listing.priceNgwee,
       imageUrl: activeMedia?.url ?? null,
       districtName: listing.location.districtName,
+      sellerId: listing.seller.id,
+      sellerName: listing.seller.displayName,
     });
     router.push('/checkout');
   };
@@ -182,6 +184,8 @@ export default function ListingDetailPage() {
       priceNgwee: listing.priceNgwee,
       imageUrl: activeMedia?.url ?? null,
       districtName: listing.location.districtName,
+      sellerId: listing.seller.id,
+      sellerName: listing.seller.displayName,
     });
     setActionSuccess('Added to your shopping cart.');
   };

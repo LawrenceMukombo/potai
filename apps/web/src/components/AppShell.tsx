@@ -84,6 +84,8 @@ export interface SavedProduct {
   priceNgwee: number;
   imageUrl?: string | null;
   districtName?: string;
+  sellerId?: string;
+  sellerName?: string;
 }
 
 export interface CartProduct extends SavedProduct {
@@ -99,6 +101,7 @@ interface LowDataContextValue {
   cart: CartProduct[];
   addToCart: (item: SavedProduct) => void;
   removeFromCart: (id: string) => void;
+  removeManyFromCart: (ids: string[]) => void;
   clearCart: () => void;
   siteConfig: SiteConfigData;
   refreshSiteConfig: () => Promise<void>;
@@ -113,6 +116,7 @@ const LowDataContext = createContext<LowDataContextValue>({
   cart: [],
   addToCart: () => undefined,
   removeFromCart: () => undefined,
+  removeManyFromCart: () => undefined,
   clearCart: () => undefined,
   siteConfig: DEFAULT_SITE_CONFIG,
   refreshSiteConfig: async () => undefined,
@@ -360,6 +364,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const removeManyFromCart = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setCart((prev) => {
+      const next = prev.filter((p) => !idSet.has(p.id));
+      if (next.length === 0) {
+        window.localStorage.removeItem('zambid_cart');
+      } else {
+        window.localStorage.setItem('zambid_cart', JSON.stringify(next));
+      }
+      return next;
+    });
+  };
+
   const clearCart = () => {
     setCart([]);
     window.localStorage.removeItem('zambid_cart');
@@ -426,6 +443,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         cart,
         addToCart,
         removeFromCart,
+        removeManyFromCart,
         clearCart,
         siteConfig,
         refreshSiteConfig,

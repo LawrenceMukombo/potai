@@ -14,6 +14,8 @@ export interface InitiatePaymentParams {
   platformFeeNgwee: number;
   sellerNetNgwee: number;
   deliveryFeeNgwee: number;
+  checkoutGroupId?: string | null;
+  checkoutGroupRef?: string | null;
 }
 
 export interface PaymentInitiationResult {
@@ -103,8 +105,8 @@ export async function recordProtectedEscrowPayment(
        order_id, buyer_id, seller_id, payment_rail, provider_name,
        provider_reference, external_transaction_id, payer_phone_masked,
        amount_ngwee, platform_fee_ngwee, seller_net_ngwee, currency,
-       status, is_live_boz, escrow_held_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'ZMW',$12,$13,NOW())`,
+       status, is_live_boz, escrow_held_at, checkout_group_id, checkout_group_ref
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'ZMW',$12,$13,NOW(),$14,$15)`,
     [
       params.orderId,
       params.buyerId,
@@ -119,6 +121,8 @@ export async function recordProtectedEscrowPayment(
       params.sellerNetNgwee,
       status,
       live,
+      params.checkoutGroupId ?? null,
+      params.checkoutGroupRef ?? null,
     ]
   );
 
