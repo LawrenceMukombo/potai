@@ -120,86 +120,200 @@ function parseNaturalQuery(raw: string): ParsedIntent {
   };
 }
 
+interface ProductFamilyRule {
+  family: string;
+  label: string;
+  pattern: RegExp;
+}
+
+const PRODUCT_FAMILY_RULES: ProductFamilyRule[] = [
+  // Electronics sub-families
+  { family: 'smartphone', label: 'Smartphones', pattern: /\b(iphone|samsung galaxy|tecno|infinix|xiaomi|redmi|smartphone|phone|dual sim|5g phone)\b/i },
+  { family: 'laptop', label: 'Laptops & Computers', pattern: /\b(laptop|macbook|thinkpad|probook|latitude|elitebook|notebook|chromebook|core i[3579]|ryzen)\b/i },
+  { family: 'tv_display', label: 'TVs & Monitors', pattern: /\b(smart tv|qled|oled|uhd|4k tv|television|monitor|display)\b/i },
+  { family: 'printer', label: 'Printers & Scanners', pattern: /\b(printer|ecotank|laserjet|inkjet|scanner|toner|photocopier)\b/i },
+  { family: 'networking_tablet', label: 'Tablets & Networking', pattern: /\b(starlink|router|modem|tablet|ipad|tab a9|wifi|wi-fi)\b/i },
+  // Solar & Energy sub-families
+  { family: 'solar_inverter', label: 'Solar Inverters', pattern: /\b(inverter|mppt|hybrid solar|sunsynk|kva)\b/i },
+  { family: 'solar_battery', label: 'Solar Batteries', pattern: /\b(lifepo4|lithium|deep cycle|gel battery|battery|kwh|100ah|200ah)\b/i },
+  { family: 'solar_panel', label: 'Solar Panels', pattern: /\b(solar panel|monocrystalline|pv module|folding solar)\b/i },
+  { family: 'power_station', label: 'Portable Power Stations', pattern: /\b(ecoflow|bluetti|power station|solar generator)\b/i },
+  { family: 'solar_thermal', label: 'Solar Water Heaters & Pumps', pattern: /\b(water heater|geyser|borehole.*pump|solar pump|floodlight)\b/i },
+  // Home & Living sub-families
+  { family: 'furniture_seating', label: 'Living Room Furniture', pattern: /\b(sofa|couch|coffee table|tv stand|curtain|carpet|rug)\b/i },
+  { family: 'bedroom_furniture', label: 'Bedroom & Mattresses', pattern: /\b(bed|mattress|wardrobe|pillow|duvet)\b/i },
+  { family: 'cooling_appliance', label: 'Fridges & Freezers', pattern: /\b(fridge|freezer|refrigerator)\b/i },
+  { family: 'kitchen_appliance', label: 'Kitchen & Cooking', pattern: /\b(stove|microwave|air fryer|kettle|cookware|gas cylinder|lpg|oven)\b/i },
+  { family: 'laundry_home', label: 'Laundry & Home Care', pattern: /\b(washing machine|washer|steam iron|iron)\b/i },
+  // Hardware & Tools sub-families
+  { family: 'drills_grinders', label: 'Drills & Grinders', pattern: /\b(drill|grinder|hammer drill|sds|saw|cutter)\b/i },
+  { family: 'welding', label: 'Welding Equipment', pattern: /\b(welder|welding|igbt|mig|mma|arc)\b/i },
+  { family: 'workshop_air', label: 'Compressors & Workshop', pattern: /\b(compressor|spray gun|ladder|generator|cable|gate motor|paint|cement)\b/i },
+  // Agriculture sub-families
+  { family: 'farm_produce', label: 'Fresh Farm Produce', pattern: /\b(eggs|tomato|onion|potato|maize|beans|groundnuts|produce|vegetable)\b/i },
+  { family: 'honey', label: 'Organic Forest Honey', pattern: /\b(honey|beeswax|apiary)\b/i },
+  { family: 'agri_inputs', label: 'Feed, Fertilizer & Inputs', pattern: /\b(feed|fertilizer|compound d|urea|seed|irrigation|broiler|layers|poultry)\b/i },
+  // Fashion sub-families
+  { family: 'mens_fashion', label: "Men's Clothing", pattern: /\b(men'?s|gent|suit|blazer|trouser|chino|polo)\b/i },
+  { family: 'womens_fashion', label: "Women's Clothing", pattern: /\b(women'?s|ladies|dress|chitenge|blouse|handbag|skirt)\b/i },
+  { family: 'kids_fashion', label: "Kids' Clothing", pattern: /\b(kids'?|children|boys?|girls?|toddler|school uniform)\b/i },
+  // Mining Supplies & PPE sub-families
+  { family: 'mining_ppe_boots', label: 'Safety Boots & Footwear', pattern: /\b(boot|steel.?toe|gumboot|footwear)\b/i },
+  { family: 'mining_ppe_wear', label: 'Hi-Vis & Worksuits', pattern: /\b(worksuit|overall|hi-?vis|reflective|vest|coverall|glove)\b/i },
+  { family: 'mining_ppe_head', label: 'Helmets & Respirators', pattern: /\b(helmet|hard hat|respirator|goggle|earmuff|harness|gas detector)\b/i },
+  // Education sub-families
+  { family: 'study_books', label: 'Textbooks & Study Guides', pattern: /\b(ecz|igcse|textbook|book|dictionary|revision|study|university)\b/i },
+  { family: 'study_gear', label: 'Calculators & Study Gear', pattern: /\b(calculator|casio|whiteboard|projector|desk|backpack|stationery)\b/i },
+];
+
+function detectProductFamily(title: string, description = ''): { family: string; label: string } | null {
+  const text = `${title} ${description}`.toLowerCase();
+  for (const rule of PRODUCT_FAMILY_RULES) {
+    if (rule.pattern.test(text)) {
+      return { family: rule.family, label: rule.label };
+    }
+  }
+  return null;
+}
+
+function extractSignificantTokens(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !STOP_WORDS.has(w) && !/^\d+$/.test(w))
+  );
+}
+
 /**
  * GET /api/v1/ai/recommendations?listingId=...&limit=8
- * Returns AI-scored Similar Items (when listingId given) or personalized "Items You May Be Interested In".
+ * Returns AI-scored Similar Items (strictly within the same category & ranked by product family,
+ * keyword similarity, district, and price proximity) or personalized "Items You May Be Interested In".
  */
 aiRouter.get('/recommendations', async (req, res, next) => {
   try {
     const listingId = typeof req.query.listingId === 'string' ? req.query.listingId.trim() : '';
-    const limit = Math.min(16, Math.max(4, Number(req.query.limit ?? 8)));
+    const limit = Math.min(16, Math.max(1, Number(req.query.limit ?? 8)));
     const userId = getOptionalUserId(req);
 
     if (listingId) {
-      // Similar items based on category, price proximity, district, and title keyword overlap
+      // Strictly match ONLY active items in the EXACT SAME category (zero cross-category leakage:
+      // e.g. Phone never shows Clothes, Agriculture never shows Hardware).
       const baseRes = await query<{
         id: string;
         category_id: string;
+        category_slug: string;
+        category_name: string;
         district_id: string;
         price_ngwee: string;
+        condition: string;
         title: string;
-      }>(`SELECT id, category_id, district_id, price_ngwee::text, title FROM listings WHERE id = $1::uuid`, [
-        listingId,
-      ]);
+        description: string;
+      }>(
+        `SELECT l.id, l.category_id, c.slug AS category_slug, c.name AS category_name,
+                l.district_id, l.price_ngwee::text, l.condition, l.title, l.description
+         FROM listings l
+         INNER JOIN categories c ON c.id = l.category_id
+         WHERE l.id = $1::uuid`,
+        [listingId]
+      );
       const base = baseRes.rows[0];
       if (!base) {
         res.json({ success: true, message: 'No base listing found.', data: { mode: 'similar', items: [] } });
         return;
       }
 
-      const simRes = await query<{
+      const candidatesRes = await query<{
         id: string;
         slug: string;
         title: string;
+        description: string;
         price_ngwee: string;
         listing_type: string;
         condition: string;
         category_slug: string;
         category_name: string;
+        district_id: string;
         district_name: string;
         image_url: string | null;
-        same_category: boolean;
-        same_district: boolean;
       }>(
-        `SELECT l.id, l.slug, l.title, l.price_ngwee::text, l.listing_type, l.condition,
-                c.slug AS category_slug, c.name AS category_name, d.name AS district_name,
-                (SELECT m.url FROM listing_media m WHERE m.listing_id = l.id ORDER BY m.sort_order ASC LIMIT 1) AS image_url,
-                (l.category_id = $2::uuid) AS same_category,
-                (l.district_id = $3::uuid) AS same_district
+        `SELECT l.id, l.slug, l.title, l.description, l.price_ngwee::text, l.listing_type, l.condition,
+                c.slug AS category_slug, c.name AS category_name,
+                l.district_id, d.name AS district_name,
+                (SELECT m.url FROM listing_media m WHERE m.listing_id = l.id ORDER BY m.sort_order ASC LIMIT 1) AS image_url
          FROM listings l
          INNER JOIN categories c ON c.id = l.category_id
          INNER JOIN districts d ON d.id = l.district_id
-         WHERE l.status = 'active' AND l.id <> $1::uuid
-         ORDER BY
-           CASE WHEN l.category_id = $2::uuid THEN 0 ELSE 1 END ASC,
-           ABS(l.price_ngwee - $4::bigint) ASC,
-           CASE WHEN l.district_id = $3::uuid THEN 0 ELSE 1 END ASC
-         LIMIT $5`,
-        [base.id, base.category_id, base.district_id, base.price_ngwee, limit]
+         WHERE l.status = 'active'
+           AND l.id <> $1::uuid
+           AND l.category_id = $2::uuid
+         ORDER BY ABS(l.price_ngwee - $3::bigint) ASC
+         LIMIT 60`,
+        [base.id, base.category_id, base.price_ngwee]
       );
+
+      const baseFamily = detectProductFamily(base.title, base.description);
+      const baseTokens = extractSignificantTokens(`${base.title} ${base.description}`);
+      const basePrice = Math.max(1, Number(base.price_ngwee));
+
+      const scored = candidatesRes.rows
+        .map((cand) => {
+          const candFamily = detectProductFamily(cand.title, cand.description);
+          const sameFamily = Boolean(baseFamily && candFamily && baseFamily.family === candFamily.family);
+          const candTokens = extractSignificantTokens(`${cand.title} ${cand.description}`);
+          let overlapCount = 0;
+          for (const tok of candTokens) {
+            if (baseTokens.has(tok)) overlapCount += 1;
+          }
+
+          const candPrice = Number(cand.price_ngwee);
+          const priceRatioDiff = Math.abs(candPrice - basePrice) / basePrice;
+          const sameDistrict = cand.district_id === base.district_id;
+          const sameCondition = cand.condition === base.condition;
+
+          let score = 0;
+          if (sameFamily) score += 60;
+          score += Math.min(35, overlapCount * 8);
+          if (sameDistrict) score += 14;
+          if (priceRatioDiff <= 0.35) score += 12;
+          else if (priceRatioDiff <= 0.75) score += 6;
+          if (sameCondition) score += 4;
+
+          const reason = sameFamily
+            ? sameDistrict
+              ? `Similar ${baseFamily!.label} · ${cand.district_name}`
+              : `Similar ${baseFamily!.label}`
+            : sameDistrict
+              ? `More in ${cand.category_name} · ${cand.district_name}`
+              : `More in ${cand.category_name}`;
+
+          return { cand, score, priceDiff: Math.abs(candPrice - basePrice), reason };
+        })
+        .sort((a, b) => b.score - a.score || a.priceDiff - b.priceDiff)
+        .slice(0, limit);
 
       res.json({
         success: true,
-        message: 'Similar items computed.',
+        message: 'Similar items computed strictly within category.',
         correlationId: req.correlationId,
         data: {
           mode: 'similar',
-          items: simRes.rows.map((r) => ({
-            id: r.id,
-            slug: r.slug,
-            title: r.title,
-            priceNgwee: Number(r.price_ngwee),
-            listingType: r.listing_type,
-            condition: r.condition,
-            categorySlug: r.category_slug,
-            categoryName: r.category_name,
-            districtName: r.district_name,
-            imageUrl: r.image_url,
-            reason: r.same_category
-              ? r.same_district
-                ? `Similar in ${r.category_name} · ${r.district_name}`
-                : `Similar in ${r.category_name}`
-              : 'Similar price range',
+          categorySlug: base.category_slug,
+          categoryName: base.category_name,
+          productFamily: baseFamily?.label ?? null,
+          items: scored.map(({ cand, reason }) => ({
+            id: cand.id,
+            slug: cand.slug,
+            title: cand.title,
+            priceNgwee: Number(cand.price_ngwee),
+            listingType: cand.listing_type,
+            condition: cand.condition,
+            categorySlug: cand.category_slug,
+            categoryName: cand.category_name,
+            districtName: cand.district_name,
+            imageUrl: cand.image_url,
+            reason,
           })),
         },
       });

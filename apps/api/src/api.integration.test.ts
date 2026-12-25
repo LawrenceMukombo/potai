@@ -906,3 +906,37 @@ test('Multi-Seller Split Checkout: one payment atomically splits into independen
     headers: { Authorization: `Bearer ${adminToken}` },
   });
 });
+
+test('Similar Items: strictly enforces same-category boundary (no phone->clothes or agriculture->hardware)', async () => {
+  const elecRes = await fetch(`${baseUrl}/listings?category=electronics&pageSize=1`);
+  assert.equal(elecRes.status, 200);
+  const elecItem = ((await elecRes.json()) as { data: { items: Array<{ id: string }> } }).data.items[0];
+  assert.ok(elecItem?.id);
+
+  const elecSimRes = await fetch(`${baseUrl}/ai/recommendations?listingId=${elecItem.id}&limit=6`);
+  assert.equal(elecSimRes.status, 200);
+  const elecSim = ((await elecSimRes.json()) as {
+    data: { items: Array<{ id: string; categorySlug: string }> };
+  }).data.items;
+  assert.ok(elecSim.length >= 1);
+  for (const item of elecSim) {
+    assert.equal(item.categorySlug, 'electronics', 'Electronics similar items must never leak other categories');
+    assert.notEqual(item.id, elecItem.id);
+  }
+
+  const agriRes = await fetch(`${baseUrl}/listings?category=agriculture&pageSize=1`);
+  assert.equal(agriRes.status, 200);
+  const agriItem = ((await agriRes.json()) as { data: { items: Array<{ id: string }> } }).data.items[0];
+  assert.ok(agriItem?.id);
+
+  const agriSimRes = await fetch(`${baseUrl}/ai/recommendations?listingId=${agriItem.id}&limit=6`);
+  assert.equal(agriSimRes.status, 200);
+  const agriSim = ((await agriSimRes.json()) as {
+    data: { items: Array<{ id: string; categorySlug: string }> };
+  }).data.items;
+  assert.ok(agriSim.length >= 1);
+  for (const item of agriSim) {
+    assert.equal(item.categorySlug, 'agriculture', 'Agriculture similar items must never leak hardware or other categories');
+    assert.notEqual(item.id, agriItem.id);
+  }
+});

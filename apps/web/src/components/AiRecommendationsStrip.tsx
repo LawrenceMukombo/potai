@@ -11,6 +11,7 @@ interface RecommendedItem {
   title: string;
   priceNgwee: number;
   listingType: string;
+  categorySlug?: string;
   categoryName: string;
   districtName: string;
   imageUrl: string | null;
@@ -55,6 +56,17 @@ export function AiRecommendationsStrip({
 
   if (items.length === 0) return null;
 
+  const firstCategorySlug = listingId ? items[0]?.categorySlug : undefined;
+  const exploreHref = firstCategorySlug ? `/browse?category=${encodeURIComponent(firstCategorySlug)}` : '/browse';
+  const gridColsClass =
+    items.length === 1
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : items.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : items.length === 3
+          ? 'grid-cols-1 sm:grid-cols-3'
+          : 'grid-cols-2 md:grid-cols-4';
+
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -65,12 +77,12 @@ export function AiRecommendationsStrip({
           </h2>
           {subtitle && <p className="text-xs text-ebay-muted mt-0.5">{subtitle}</p>}
         </div>
-        <Link href="/browse" className="text-xs font-bold text-[#198A00] hover:underline shrink-0">
-          Explore all →
+        <Link href={exploreHref} className="text-xs font-bold text-[#198A00] hover:underline shrink-0">
+          {firstCategorySlug ? `Explore all ${items[0]?.categoryName} →` : 'Explore all →'}
         </Link>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className={`grid ${gridColsClass} gap-4`}>
         {items.map((item) => (
           <Link
             key={item.id}
