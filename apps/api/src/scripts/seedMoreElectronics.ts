@@ -267,6 +267,7 @@ const ELECTRONICS_CATALOG: ElectronicsSeedItem[] = [
 
 const UNVERIFIED_SLUGS_TO_ARCHIVE = [
   'hp-laserjet-pro-m404dn-mono-duplex-printer-manyama',
+  'tp-link-archer-mr600-4g-lte-sim-wifi-router-kalumbila',
   'tp-link-archer-mr600-4g-lte-sim-wi-fi-router-kalumbila',
   'hikvision-4-channel-1080p-cctv-kit-4-cameras-1tb-solwezi',
 ];
