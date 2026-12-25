@@ -1033,3 +1033,48 @@ test('Enterprise Notifications: preferences upsert, admin broadcast (RBAC), filt
   });
   assert.equal(restoreRes.status, 200);
 });
+
+test('AI Concierge v2: multi-turn memory, live Solwezi rent analytics, and ZESCO solar advisor', async () => {
+  // 1. Live rent market stats
+  const statsRes = await fetch(`${baseUrl}/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'Average rent in Solwezi suburbs', history: [] }),
+  });
+  assert.equal(statsRes.status, 200);
+  const statsBody = ((await statsRes.json()) as {
+    data: { reply: string; suggestions: unknown[]; followUps: string[] };
+  }).data;
+  assert.ok(statsBody.reply.includes('/mo'));
+  assert.ok(statsBody.suggestions.length >= 1);
+  assert.ok(statsBody.followUps.length >= 1);
+
+  // 2. Multi-turn conversational follow-up ("Show cheaper options" remembers Real Estate + Solwezi)
+  const followUpRes = await fetch(`${baseUrl}/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: 'Show cheaper options',
+      history: [{ role: 'user', content: '2-bed house in Solwezi' }],
+    }),
+  });
+  assert.equal(followUpRes.status, 200);
+  const followUpBody = ((await followUpRes.json()) as {
+    data: { intentSummary: string; suggestions: Array<{ tag: string }> };
+  }).data;
+  assert.ok(followUpBody.intentSummary.includes('Real Estate'));
+  assert.ok(followUpBody.suggestions.some((s) => s.tag === 'Real Estate'));
+
+  // 3. ZESCO load shedding solar advisor
+  const solarRes = await fetch(`${baseUrl}/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'Best solar backup for ZESCO load shedding', history: [] }),
+  });
+  assert.equal(solarRes.status, 200);
+  const solarBody = ((await solarRes.json()) as {
+    data: { reply: string; suggestions: Array<{ title: string }> };
+  }).data;
+  assert.ok(solarBody.reply.toLowerCase().includes('zesco'));
+  assert.ok(solarBody.suggestions.length >= 1);
+});
