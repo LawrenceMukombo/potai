@@ -198,7 +198,7 @@ const ELECTRONICS_CATALOG: ElectronicsSeedItem[] = [
     imageUrl: '/images/catalog/pro-electronics-acer-aspire-5-15-6-core-i3-8gb-256gb-ssd.jpg',
   },
 
-  // Printers, Networking, Monitors, Camera & CCTV (8 unique items)
+  // Printers, Networking, Monitors & Camera (5 visually verified studio items)
   {
     slug: 'epson-ecotank-l3250-wifi-all-in-one-printer-solwezi',
     title: 'Epson EcoTank L3250 Wi-Fi All-in-One Colour Ink Tank Printer',
@@ -212,20 +212,6 @@ const ELECTRONICS_CATALOG: ElectronicsSeedItem[] = [
     imageUrl: '/images/catalog/pro-electronics-epson-ecotank-l3250-wi-fi-all-in-one-tank-printe.jpg',
   },
   {
-    slug: 'hp-laserjet-pro-m404dn-mono-duplex-printer-manyama',
-    title: 'HP LaserJet Pro M404dn High-Speed Mono Duplex Office Printer',
-    description:
-      'Heavy-duty 38 ppm monochrome laser printer with automatic two-sided printing and Gigabit Ethernet networking. Built for busy Solwezi/Manyama contractor & clinic offices.',
-    districtCode: 'MANYAMA',
-    listingType: 'offer_enabled',
-    condition: 'new',
-    priceNgwee: 780_000,
-    minOfferNgwee: 700_000,
-    quantityAvailable: 2,
-    imageUrl: '/images/catalog/pro-electronics-hp-laserjet-pro-m404dn-mono-duplex-printer.jpg',
-    useAdminSeller: true,
-  },
-  {
     slug: 'starlink-standard-kit-gen-3-satellite-internet-solwezi',
     title: 'Starlink Standard Kit (Gen 3) High-Speed Satellite Internet',
     description:
@@ -236,19 +222,6 @@ const ELECTRONICS_CATALOG: ElectronicsSeedItem[] = [
     priceNgwee: 1_290_000,
     quantityAvailable: 3,
     imageUrl: '/images/catalog/pro-electronics-starlink-standard-kit-gen-3-satellite-internet.jpg',
-  },
-  {
-    slug: 'tp-link-archer-mr600-4g-lte-sim-wifi-router-kalumbila',
-    title: 'TP-Link Archer MR600 4G+ Cat6 Unlocked SIM Wi-Fi Router',
-    description:
-      'Dual-band AC1200 4G+ LTE router — simply insert any MTN, Airtel, or Zamtel SIM card for fast home/office Wi-Fi up to 300 Mbps with 4 Gigabit LAN ports.',
-    districtCode: 'KALUMBILA',
-    listingType: 'fixed_price',
-    condition: 'new',
-    priceNgwee: 325_000,
-    quantityAvailable: 5,
-    imageUrl: '/images/catalog/pro-electronics-tp-link-archer-mr600-4g-lte-sim-wi-fi-router.jpg',
-    useAdminSeller: true,
   },
   {
     slug: 'dell-24-inch-p2422h-ips-full-hd-office-monitor-solwezi',
@@ -290,19 +263,12 @@ const ELECTRONICS_CATALOG: ElectronicsSeedItem[] = [
     quantityAvailable: 1,
     imageUrl: '/images/catalog/pro-electronics-canon-eos-2000d-dslr-camera-18-55mm-lens.jpg',
   },
-  {
-    slug: 'hikvision-4-channel-1080p-cctv-kit-4-cameras-1tb-solwezi',
-    title: 'Hikvision 4-Channel 1080p CCTV Security Kit (4 Cameras + 1TB HDD)',
-    description:
-      'Complete home & shop CCTV surveillance bundle: 4 weatherproof IP66 night-vision cameras, 4CH Hikvision DVR with 1TB hard drive, cables, power supply, and Hik-Connect phone viewing.',
-    districtCode: 'SOLWEZI',
-    listingType: 'fixed_price',
-    condition: 'new',
-    priceNgwee: 680_000,
-    quantityAvailable: 3,
-    imageUrl: '/images/catalog/pro-electronics-hikvision-4-channel-1080p-cctv-kit-4-cameras-1tb.jpg',
-    useAdminSeller: true,
-  },
+];
+
+const UNVERIFIED_SLUGS_TO_ARCHIVE = [
+  'hp-laserjet-pro-m404dn-mono-duplex-printer-manyama',
+  'tp-link-archer-mr600-4g-lte-sim-wi-fi-router-kalumbila',
+  'hikvision-4-channel-1080p-cctv-kit-4-cameras-1tb-solwezi',
 ];
 
 async function run() {
@@ -406,6 +372,13 @@ async function run() {
     upsertedCount += 1;
   }
 
+  // Soft-archive the 3 unverified-photo items (NO HARD DELETE) until studio photos are generated
+  const archRes = await query(
+    `UPDATE listings SET status = 'removed', updated_at = NOW()
+     WHERE slug = ANY($1::text[]) AND status <> 'removed'`,
+    [UNVERIFIED_SLUGS_TO_ARCHIVE]
+  );
+
   const totalActiveRes = await query<{ cnt: string }>(
     `SELECT COUNT(*)::text AS cnt
      FROM listings l
@@ -413,7 +386,8 @@ async function run() {
      WHERE c.slug = 'electronics' AND l.status = 'active'`
   );
 
-  console.log(`[seedMoreElectronics] Upserted ${upsertedCount} verified Electronics listings (100% unique on-disk photos).`);
+  console.log(`[seedMoreElectronics] Upserted ${upsertedCount} visually-verified Electronics listings.`);
+  console.log(`[seedMoreElectronics] Soft-archived unverified-photo items (no rows deleted): ${archRes.rowCount ?? 0}`);
   console.log(`[seedMoreElectronics] Total active Electronics listings now: ${totalActiveRes.rows[0]?.cnt}`);
 }
 
