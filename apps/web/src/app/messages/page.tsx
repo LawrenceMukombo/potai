@@ -87,7 +87,7 @@ export default function MessagesPage() {
       <div className="max-w-lg rounded-2xl bg-white border border-surface-border p-6 space-y-4">
         <h1 className="text-xl font-bold text-ebay-ink">Sign in to view Messages</h1>
         <p className="text-sm text-ebay-muted">
-          Communicate safely with verified buyers and sellers inside ZamBid without exposing private phone numbers.
+          Communicate safely with verified buyers and sellers inside Potai without exposing private phone numbers.
         </p>
         <Link
           href="/login"

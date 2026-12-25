@@ -136,11 +136,21 @@ export function PropertyGpsEditor({
       L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(map);
 
       const cfg = getPotaiBasemap(hasConfiguredCartoKey() ? 'carto_voyager' : 'osm_standard');
-      tileLayerRef.current = L.tileLayer(cfg.url, {
+      const tl = L.tileLayer(cfg.url, {
         attribution: cfg.attribution,
         maxZoom: cfg.maxZoom,
         maxNativeZoom: cfg.maxNativeZoom,
       }).addTo(map);
+      if (cfg.id.startsWith('carto_')) {
+        let errorCount = 0;
+        tl.on('tileerror', () => {
+          errorCount += 1;
+          if (errorCount === 4) {
+            setBasemap('osm_standard');
+          }
+        });
+      }
+      tileLayerRef.current = tl;
 
       const pin = L.circleMarker([lat, lng], {
         radius: 10,
@@ -156,6 +166,14 @@ export function PropertyGpsEditor({
         setCursorCoords({
           lat: Number(e.latlng.lat.toFixed(5)),
           lng: Number(e.latlng.lng.toFixed(5)),
+          zoom: map.getZoom(),
+        });
+      });
+      map.on('zoomend', () => {
+        const c = map.getCenter();
+        setCursorCoords({
+          lat: Number(c.lat.toFixed(5)),
+          lng: Number(c.lng.toFixed(5)),
           zoom: map.getZoom(),
         });
       });
@@ -195,11 +213,21 @@ export function PropertyGpsEditor({
       const L = (await import('leaflet')).default;
       if (tileLayerRef.current) tileLayerRef.current.remove();
       const cfg = getPotaiBasemap(basemap);
-      tileLayerRef.current = L.tileLayer(cfg.url, {
+      const tl = L.tileLayer(cfg.url, {
         attribution: cfg.attribution,
         maxZoom: cfg.maxZoom,
         maxNativeZoom: cfg.maxNativeZoom,
       }).addTo(mapRef.current);
+      if (cfg.id.startsWith('carto_')) {
+        let errorCount = 0;
+        tl.on('tileerror', () => {
+          errorCount += 1;
+          if (errorCount === 4) {
+            setBasemap('osm_standard');
+          }
+        });
+      }
+      tileLayerRef.current = tl;
     }
     void swap();
   }, [basemap]);

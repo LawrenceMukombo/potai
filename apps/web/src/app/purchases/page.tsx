@@ -214,7 +214,7 @@ export default function PurchasesPage() {
             <span>Purchases</span>
           </h1>
           <p className="text-xs text-ebay-muted mt-1">
-            All your current and past ZamBid orders, supervised inspection codes, receipts, and seller feedback.
+            All your current and past Potai orders, supervised inspection codes, receipts, and seller feedback.
           </p>
         </div>
         <Link

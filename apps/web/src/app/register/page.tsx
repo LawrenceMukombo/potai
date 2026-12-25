@@ -41,7 +41,7 @@ export default function RegisterPage() {
   return (
     <div className="max-w-lg mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold text-navy-900">Create ZamBid Applicant Account</h1>
+        <h1 className="text-2xl font-extrabold text-navy-900">Create Potai Applicant Account</h1>
         <p className="text-sm text-slate-600 mt-1">
           One verified identity lets you buy and sell. Trading remains locked until SecureTrade checks pass.
         </p>
@@ -174,7 +174,7 @@ export default function RegisterPage() {
             className="mt-0.5"
           />
           <span>
-            I acknowledge the ZamBid privacy notice and understand that trading is disabled until SecureTrade
+            I acknowledge the Potai privacy notice and understand that trading is disabled until SecureTrade
             verification completes.
           </span>
         </label>

@@ -467,12 +467,36 @@ test('M3 Commerce: Auction bidding (with self-bid block) and Make an Offer -> Ac
   assert.equal(sellerLogin.status, 200);
   const sellerToken = ((await sellerLogin.json()) as { data: { accessToken: string } }).data.accessToken;
 
-  // 1. Fetch seeded auction listing and place a valid higher bid as admin
-  const auctionRes = await fetch(`${baseUrl}/listings/flagship-5g-smartphone-256gb-solwezi`);
-  assert.equal(auctionRes.status, 200);
-  const auctionData = ((await auctionRes.json()) as {
-    data: { id: string; currentBidNgwee: number; bidIncrementNgwee: number };
-  }).data;
+  // 1. Create a fresh timed_auction listing as seller -> activate -> self-bid blocked (403) -> buyer bid succeeds (201)
+  const auctionCreateRes = await fetch(`${baseUrl}/listings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sellerToken}` },
+    body: JSON.stringify({
+      title: 'Samsung Galaxy S24 256GB (Auction Test)',
+      description: 'Timed auction test listing ready for supervised inspection at Zachi Solwezi.',
+      categorySlug: 'electronics',
+      districtCode: 'SOLWEZI',
+      listingType: 'auction_bid',
+      condition: 'like_new',
+      priceNgwee: 950_000,
+      startingBidNgwee: 850_000,
+      bidIncrementNgwee: 25_000,
+      auctionDurationHours: 48,
+      quantityAvailable: 1,
+      inspectionEligible: true,
+    }),
+  });
+  assert.equal(auctionCreateRes.status, 201);
+  const auctionId = ((await auctionCreateRes.json()) as { data: { id: string } }).data.id;
+
+  const activateAuctionRes = await fetch(`${baseUrl}/listings/${auctionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ status: 'active' }),
+  });
+  assert.equal(activateAuctionRes.status, 200);
+
+  const auctionData = { id: auctionId, currentBidNgwee: 850_000, bidIncrementNgwee: 25_000 };
 
   // Seller self-bid must fail closed with 403
   const selfBid = await fetch(`${baseUrl}/listings/${auctionData.id}/bids`, {
@@ -490,6 +514,12 @@ test('M3 Commerce: Auction bidding (with self-bid block) and Make an Offer -> Ac
     body: JSON.stringify({ amountNgwee: nextBid }),
   });
   assert.equal(validBid.status, 201);
+
+  // Clean up temporary auction test listing so it never pollutes the live catalogue
+  await fetch(`${baseUrl}/listings/${auctionId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
 
   // 2. Create a fresh offer-enabled listing as seller -> buyer makes offer -> seller accepts -> order created
   const offerListingRes = await fetch(`${baseUrl}/listings`, {
