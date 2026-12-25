@@ -183,6 +183,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/', label: 'Home', icon: <Home className="h-4 w-4" /> },
       { href: '/purchases', label: 'Purchases & Orders', icon: <ShoppingCart className="h-4 w-4" /> },
+      { href: '/notifications', label: 'Notifications Center', icon: <Bell className="h-4 w-4" />, badge: 'Live' },
       { href: '/saved-searches', label: 'Saved Searches & Alerts', icon: <Bell className="h-4 w-4" />, badge: 'AI' },
       { href: '/real-estate', label: 'Real Estate & Land', icon: <Home className="h-4 w-4" />, badge: 'New' },
       { href: '/analytics', label: 'GIS Map & Analytics', icon: <Compass className="h-4 w-4" />, badge: 'GIS' },
@@ -248,6 +249,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     Array<{
       id: string;
       category: string;
+      priority?: string;
       title: string;
       body: string;
       linkHref: string | null;
@@ -256,6 +258,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }>
   >([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [liveToast, setLiveToast] = useState<{ title: string; body: string; linkHref: string | null } | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     categories: true,
     formats: true,
@@ -315,6 +318,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener('offline', handleOffline);
     };
   }, [pathname]);
+
+  // Real-time SSE notification stream for signed-in users
+  useEffect(() => {
+    if (!currentUser || typeof window === 'undefined' || !('EventSource' in window)) return;
+    const es = new EventSource('/api/v1/notifications/stream', { withCredentials: true });
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+    es.addEventListener('notification', (ev) => {
+      try {
+        const incoming = JSON.parse((ev as MessageEvent).data) as {
+          id: string;
+          category: string;
+          priority?: string;
+          title: string;
+          body: string;
+          linkHref: string | null;
+          isRead: boolean;
+          createdAt: string;
+        };
+        setNotifications((prev) => [incoming, ...prev.filter((n) => n.id !== incoming.id)].slice(0, 30));
+        setUnreadCount((c) => c + 1);
+        setLiveToast({ title: incoming.title, body: incoming.body, linkHref: incoming.linkHref });
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => setLiveToast(null), 6000);
+      } catch {
+        // ignore malformed SSE frame
+      }
+    });
+    return () => {
+      if (hideTimer) clearTimeout(hideTimer);
+      es.close();
+    };
+  }, [currentUser]);
 
   const refreshSiteConfig = async () => {
     try {
@@ -467,6 +502,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {siteConfig.heroAnnouncement && (
           <div className="bg-gradient-to-r from-[#198A00] to-[#0F6B00] text-white text-xs font-semibold text-center px-4 py-1.5">
             {siteConfig.heroAnnouncement}
+          </div>
+        )}
+
+        {/* Real-Time Live Notification Toast */}
+        {liveToast && (
+          <div className="fixed top-4 right-4 z-[60] max-w-sm rounded-2xl bg-white border-2 border-[#198A00] shadow-2xl p-3.5 flex items-start gap-3">
+            <span className="h-8 w-8 rounded-full bg-trust-50 text-[#198A00] flex items-center justify-center shrink-0">
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-xs font-extrabold text-ebay-ink">{liveToast.title}</p>
+              <p className="text-[11px] text-ebay-muted line-clamp-2">{liveToast.body}</p>
+              {liveToast.linkHref && (
+                <Link
+                  href={liveToast.linkHref}
+                  onClick={() => setLiveToast(null)}
+                  className="inline-block text-[11px] font-bold text-[#198A00] hover:underline pt-0.5"
+                >
+                  View details →
+                </Link>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss notification toast"
+              onClick={() => setLiveToast(null)}
+              className="text-ebay-muted hover:text-ebay-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
@@ -701,7 +766,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <p className="text-xs text-ebay-muted py-3 text-center">You&apos;re all caught up!</p>
                     ) : (
                       <ul className="divide-y divide-surface-border max-h-72 overflow-y-auto">
-                        {notifications.map((n) => (
+                        {notifications.slice(0, 12).map((n) => (
                           <li key={n.id}>
                             <button
                               type="button"
@@ -711,15 +776,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-xs text-ebay-ink">{n.title}</span>
+                                <span className="font-bold text-xs text-ebay-ink line-clamp-1">{n.title}</span>
                                 {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#198A00] shrink-0" />}
                               </div>
                               <p className="text-[11px] text-ebay-muted mt-0.5 line-clamp-2">{n.body}</p>
+                              <div className="mt-1 flex items-center justify-between text-[10px] text-ebay-muted">
+                                <span className="uppercase font-semibold">{n.category.replace('_', ' ')}</span>
+                                <span>{new Date(n.createdAt).toLocaleDateString('en-ZM', { day: 'numeric', month: 'short' })}</span>
+                              </div>
                             </button>
                           </li>
                         ))}
                       </ul>
                     )}
+                    <div className="border-t border-surface-border pt-2 flex items-center justify-between text-[11px]">
+                      <Link
+                        href="/notifications"
+                        onClick={() => setActiveDropdown(null)}
+                        className="font-bold text-[#198A00] hover:underline"
+                      >
+                        Open Notifications Center →
+                      </Link>
+                      <Link
+                        href="/notifications"
+                        onClick={() => setActiveDropdown(null)}
+                        className="text-ebay-muted hover:text-ebay-ink"
+                      >
+                        Preferences
+                      </Link>
+                    </div>
                   </div>
                 )}
               </div>

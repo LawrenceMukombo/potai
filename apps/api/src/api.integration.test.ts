@@ -940,3 +940,96 @@ test('Similar Items: strictly enforces same-category boundary (no phone->clothes
     assert.notEqual(item.id, agriItem.id);
   }
 });
+
+test('Enterprise Notifications: preferences upsert, admin broadcast (RBAC), filter, read/unread & archive/restore', async () => {
+  const adminLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'admin@zambid.local', password: 'ZamBidAdmin2026!' }),
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = ((await adminLogin.json()) as { data: { accessToken: string } }).data.accessToken;
+
+  const sellerLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'seller@synthetic.zambid.local', password: 'ZamBidDev2026!' }),
+  });
+  assert.equal(sellerLogin.status, 200);
+  const sellerToken = ((await sellerLogin.json()) as { data: { accessToken: string } }).data.accessToken;
+
+  // Non-admin broadcast must fail closed with 403
+  const forbiddenBc = await fetch(`${baseUrl}/notifications/admin/broadcast`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sellerToken}` },
+    body: JSON.stringify({ title: 'Unauthorized Test', body: 'Should be blocked by RBAC.' }),
+  });
+  assert.equal(forbiddenBc.status, 403);
+
+  // Preferences GET + PATCH upsert
+  const patchPref = await fetch(`${baseUrl}/notifications/preferences`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ soundEnabled: false, quietHoursStart: '22:00', quietHoursEnd: '06:00' }),
+  });
+  assert.equal(patchPref.status, 200);
+  const getPref = await fetch(`${baseUrl}/notifications/preferences`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(getPref.status, 200);
+  const prefBody = ((await getPref.json()) as {
+    data: { soundEnabled: boolean; quietHoursStart: string | null; securityEnabled: boolean };
+  }).data;
+  assert.equal(prefBody.soundEnabled, false);
+  assert.equal(prefBody.quietHoursStart, '22:00');
+  assert.equal(prefBody.securityEnabled, true);
+
+  // Admin broadcast succeeds
+  const bcRes = await fetch(`${baseUrl}/notifications/admin/broadcast`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      title: 'Potai Notification Center Upgrade',
+      body: 'Real-time SSE alerts, category filtering, and preferences are now live.',
+      category: 'system',
+      priority: 'high',
+      linkHref: '/notifications',
+    }),
+  });
+  assert.equal(bcRes.status, 201);
+
+  // Query active system notifications & exercise read -> unread -> archive -> restore
+  const listRes = await fetch(`${baseUrl}/notifications?status=active&category=system&q=Notification%20Center`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(listRes.status, 200);
+  const listData = ((await listRes.json()) as {
+    data: { notifications: Array<{ id: string; priority: string; isRead: boolean }> };
+  }).data;
+  assert.ok(listData.notifications.length >= 1);
+  const notifId = listData.notifications[0]!.id;
+
+  const markRead = await fetch(`${baseUrl}/notifications/${notifId}/read`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(markRead.status, 200);
+
+  const markUnread = await fetch(`${baseUrl}/notifications/${notifId}/unread`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(markUnread.status, 200);
+
+  const archiveRes = await fetch(`${baseUrl}/notifications/${notifId}/archive`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(archiveRes.status, 200);
+
+  const restoreRes = await fetch(`${baseUrl}/notifications/${notifId}/restore`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(restoreRes.status, 200);
+});
